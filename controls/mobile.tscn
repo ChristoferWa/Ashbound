@@ -1,0 +1,64 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://controls/mobile.gd" id="1"]
+[ext_resource type="PackedScene" path="res://settings/editor.tscn" id="2"]
+
+[node name="Mobile" type="CanvasLayer"]
+process_mode = 3
+layer = 10
+script = ExtResource("1")
+
+[node name="Surface" type="Control" parent="."]
+mouse_filter = 2
+
+[node name="Gear" type="Button" parent="."]
+tooltip_text = "Settings"
+theme_override_font_sizes/font_size = 23
+focus_mode = 0
+
+[node name="Shade" type="ColorRect" parent="."]
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.04, 0.03, 0.09, 0.7)
+
+[node name="Menu" type="VBoxContainer" parent="."]
+visible = false
+theme_override_constants/separation = 8
+
+[node name="Title" type="Label" parent="Menu"]
+layout_mode = 2
+text = "PAUSED"
+horizontal_alignment = 1
+theme_override_colors/font_color = Color(0.93, 0.74, 0.46, 1)
+
+[node name="Auto" type="CheckButton" parent="Menu"]
+layout_mode = 2
+text = "Auto-collect currency & materials"
+
+[node name="Edit" type="Button" parent="Menu"]
+layout_mode = 2
+text = "Edit touch layout"
+
+[node name="Resume" type="Button" parent="Menu"]
+layout_mode = 2
+text = "Resume"
+
+[node name="Editor" parent="." instance=ExtResource("2")]
+visible = false
+
+[node name="Comparison" type="VBoxContainer" parent="."]
+visible = false
+
+[node name="Stats" type="Label" parent="Comparison"]
+layout_mode = 2
+horizontal_alignment = 1
+
+[node name="Take" type="Button" parent="Comparison"]
+layout_mode = 2
+text = "Equip"
+
+[node name="Keep" type="Button" parent="Comparison"]
+layout_mode = 2
+text = "Keep current"
