@@ -1,6 +1,6 @@
 [gd_scene load_steps=5 format=3]
 
-[ext_resource type="Script" path="res://main.gd" id="1"]
+[ext_resource type="Script" path="res://enemies/combat_adapter.gd" id="1"]
 [ext_resource type="Script" path="res://vfx/combat.gd" id="2"]
 [ext_resource type="Script" path="res://ui/hud.gd" id="3"]
 
