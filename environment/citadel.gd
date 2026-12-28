@@ -51,12 +51,13 @@ func set_camera_x(camera_x: float) -> void:
 
 func set_platforms(rectangles: Array[Rect2]) -> void:
 	ledges = rectangles.duplicate()
-	layers.back().queue_redraw()
+	if not layers.is_empty():
+		layers.back().queue_redraw()
 
 func _process(delta: float) -> void:
 	clock += delta
 	var tick := int(clock * 12)
-	if tick != frame:
+	if tick != frame and layers.size() > 4:
 		frame = tick
 		layers[4].queue_redraw()
 

@@ -14,5 +14,7 @@ centered = false
 offset = Vector2(-50, -59)
 
 [node name="WeaponVisual" type="Node2D" parent="Facing"]
-position = Vector2(7, -29)
+script = ExtResource("2")
+
+[node name="Carry" type="Node2D" parent="Facing"]
 script = ExtResource("2")

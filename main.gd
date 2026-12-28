@@ -9,7 +9,7 @@ var art: Node2D
 const GROUND := 300.0
 const SPEED := 180.0
 const WIDTH := 1120.0
-const WEAPONS := ["Greatsword", "Longsword", "Daggers"]
+const WEAPONS := ["Greatsword", "Longsword", "Daggers", "Spear", "Warhammer", "Axe"]
 var room := 0
 var weapon := 0
 var rarity := 0
@@ -265,31 +265,7 @@ func _simulate(delta: float) -> void:
 		jumps = 0
 	camera_x = lerpf(camera_x,clampf(hero.x-270,0,WIDTH-640),minf(1,delta*7))
 	for enemy in enemies:
-		if enemy.hp <= 0:
-			continue
-		enemy.hurt = maxf(0,enemy.hurt-delta)
-		if enemy.hurt > 0:
-			continue
-		var distance: float = hero.x-enemy.x
-		var kind: int = enemy.kind
-		var reach: float = [36.0,235.0,45.0,82.0][kind]
-		var pace: float = [56.0,38.0,115.0,48.0][kind]
-		var windup: float = [0.75,1.15,0.52,1.05][kind]
-		if enemy.timer < 0:
-			enemy.timer = minf(0,enemy.timer+delta)
-		elif enemy.timer == 0 and absf(distance) > reach:
-			enemy.x += signf(distance)*pace*delta
-			enemy.dir = signf(distance)
-		else:
-			if enemy.timer == 0:
-				enemy.dir = signf(distance)
-			enemy.timer += delta
-			if enemy.timer >= windup:
-				enemy.timer = -0.55
-				if kind == 1:
-					arrows.append({"p":Vector2(enemy.x,GROUND-30),"v":enemy.dir*260.0})
-				elif absf(distance) < reach+20 and hero.y > GROUND-50 and distance*enemy.dir >= -12:
-					hurt_player([12,9,14,25][kind])
+		enemy.hurt = maxf(0, enemy.hurt-delta)
 	for i in range(arrows.size()-1,-1,-1):
 		var shot: Dictionary = arrows[i]
 		var pos: Vector2 = shot.p

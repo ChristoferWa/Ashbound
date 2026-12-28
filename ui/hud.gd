@@ -56,10 +56,10 @@ func _draw() -> void:
 	for i in range(1, 10):
 		draw_rect(Rect2(39 + roundf(i * 13.8), 10, 1, 11), INK)
 	_text(Vector2(202, 20), str(game.hp), 13, BONE)
-	_text(Vector2(320, 20), "FALLEN CITADEL   %d / 3" % (game.room + 1), 12, GOLD)
+	_text(Vector2(320, 20), "CITADEL %d/3 · 0.5.0" % (game.room + 1), 12, GOLD)
 	var tint := JADE if game.rarity else BONE
 	_glyph("attack", Vector2(447, 15), tint)
-	_text(Vector2(544, 20), _item(game.weapon, game.rarity), 12, tint)
+	_text(Vector2(520, 20), _item(game.weapon, game.rarity), 11, tint)
 	if game.cleared() and not game.won:
 		_panel(Rect2(250, 30, 140, 23), JADE)
 		_text(Vector2(320, 46), "EXIT   >>", 12, JADE)
@@ -69,17 +69,17 @@ func _draw() -> void:
 	if not drop.is_empty() and game.hp > 0 and not game.won:
 		var edge := JADE if drop.rarity else GOLD
 		_panel(Rect2(215, 57, 210, 28), edge)
-		_text(Vector2(320, 75), _item(drop.weapon, drop.rarity), 12, edge)
+		_text(Vector2(320, 75), drop.item.label() if drop.has("item") else _item(drop.weapon, drop.rarity), 12, edge)
 	if game.hp <= 0 or game.won:
 		_result(game.hp > 0)
 
 func _item(weapon: int, rarity: int) -> String:
-	return ("RARE" if rarity else "COMMON") + "  " + Game.WEAPONS[weapon].to_upper()
+	return ["COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY"][clampi(rarity,0,4)] + "  " + Game.WEAPONS[weapon].to_upper()
 
 func _pickup() -> Dictionary:
 	# Match perform("loot") when several drops overlap.
 	for i in range(game.drops.size() - 1, -1, -1):
-		if absf(game.drops[i].x - game.hero.x) < 70:
+		if absf(game.drops[i].x - game.hero.x) < 100:
 			return game.drops[i]
 	return {}
 
