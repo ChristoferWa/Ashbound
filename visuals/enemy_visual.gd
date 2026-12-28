@@ -50,13 +50,17 @@ func paint(canvas: Node2D, enemy: Dictionary, feet: Vector2) -> void:
 	if recoil > 0:
 		tint = Color(4, 3, 3)
 	var lean := roundf(strike * 8 - charge * 4 - recoil * 5)
-	var texture := frames[int(stride) % frames.size()]
+	# Hold the extended wrist throughout windup and release.
+	var pose := 0 if enemy.timer != 0 else int(stride) % frames.size()
+	var texture := frames[pose]
 	var size := texture.get_size() * (height / 40 if kind != 2 else 1.0)
 	var center := 22.0 if kind == 2 else 0.0
 	canvas.draw_set_transform(feet + Vector2(facing * (lean - center), 0), 0, Vector2(-facing, 1))
 	canvas.draw_texture_rect(texture, Rect2(Vector2(-size.x / 2, -size.y).round(), size.round()), false, tint)
-	canvas.draw_set_transform(feet, 0, Vector2(facing, 1))
-	weapon(canvas, Vector2(lean + 11, -height * 0.55).round(), charge, strike)
+	if kind != 2:
+		var hand: Vector2 = HANDS[pose] * (height / 40)
+		hand.x = facing * (lean + hand.x)
+		weapon(canvas, feet + hand.round(), charge, strike, Color.WHITE.lerp(tint, 0.42))
 	canvas.draw_set_transform(Vector2.ZERO)
 	var bar := feet - Vector2(16, height + 12)
 	canvas.draw_rect(Rect2(bar, Vector2(32, 3)), Color("3a2831"))
@@ -64,14 +68,16 @@ func paint(canvas: Node2D, enemy: Dictionary, feet: Vector2) -> void:
 	if charge > 0:
 		canvas.draw_rect(Rect2(bar + Vector2(0, 4), Vector2(ceilf(32 * charge), 2)), Color("ffba52"))
 
-func weapon(canvas: Node2D, hand: Vector2, charge: float, strike: float) -> void:
+const Armory = preload("res://visuals/armory.gd")
+# Leading wrist relative to bottom center, in unscaled skeleton pixels.
+const HANDS := [
+	Vector2(14, -21), Vector2(12, -14), Vector2(8, -9), Vector2(14, -21),
+	Vector2(14, -17), Vector2(9, -11), Vector2(14, -19), Vector2(14, -14)
+]
+
+func weapon(canvas: Node2D, hand: Vector2, charge: float, strike: float, tint: Color) -> void:
 	if kind == 1:
-		var bow := hand + Vector2(5, -6)
-		for side in [-1, 1]:
-			var tip := bow + Vector2(-6, side * 13)
-			canvas.draw_polyline(PackedVector2Array([bow, bow + Vector2(-1, side * 7), tip]), Color("e6a658"), 2)
-			canvas.draw_line(tip, bow - Vector2(6 + roundf(charge * 10), 0), Color("ffdfab"))
+		canvas.draw_set_transform(hand, 0, Vector2(facing, 1))
+		canvas.draw_texture(Armory.BOWS[ceili(charge * 2)], Vector2(-18, -17), tint)
 	elif kind == 0:
-		var tip := hand + Vector2(4 + strike * 15, -16 - charge * 5 + strike * 16).round()
-		canvas.draw_line(hand, tip, Color("b5d7dc"), 3)
-		canvas.draw_rect(Rect2(hand - Vector2(4, 1), Vector2(9, 3)), Color("efbd64"))
+		Armory.draw(canvas, 6, hand, 0.39 - charge * 0.95 + strike * 1.23, 1.1, facing, tint)
