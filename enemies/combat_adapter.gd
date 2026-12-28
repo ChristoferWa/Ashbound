@@ -30,7 +30,7 @@ func _draw() -> void:
 	super._draw()
 	for enemy in enemies:
 		var ai = enemy.brain
-		if enemy.hp <= 0 or ai.state != ai.State.WINDUP:
+		if enemy.kind > 3 or enemy.hp <= 0 or ai.state != ai.State.WINDUP:
 			continue
 		var origin := Vector2(enemy.x - camera_x, GROUND - (30 if enemy.kind == 1 else 3))
 		var lane := Vector2(enemy.dir * (ai.reach + ai.travel), 0)

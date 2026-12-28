@@ -1,40 +1,67 @@
-# Fallen Citadel
+# Ashbound 0.6.0 environments
 
-Run room_0.tscn, room_1.tscn or room_2.tscn with F6 in Godot 4.5.1.
-Each standalone scene uses the existing GothicVania Cemetery CC0 textures.
-The game entry point still draws its own opaque placeholder scenery.
+| ID | Scene | Godot 4.5.1 GL Compatibility capture |
+| --- | --- | --- |
+| 0 · The Fallen Citadel | room_0.tscn | ![Ruined ramparts and banners](previews/citadel.png) |
+| 1 · The Hollow Sewers | room_1.tscn | ![Drain grates and toxic water](previews/sewers.png) |
+| 2 · The Ashen Woods | room_2.tscn | ![Layered trees and drifting wisps](previews/woods.png) |
+| 3 · The Forgotten Crypt | room_3.tscn | ![Catacombs with blue fire](previews/crypt.png) |
+
+The existing loader selects scenes 0 through 2 and supplies its own platforms.
+Scene 3 is available for F6 or direct configuration. No new gameplay room
+is added. Captures use the same sample ledges across biomes for comparison.
 
 ## Integration
 
-When integrating into the gameplay renderer, remove only the initial scenery
-and platform drawing in main.gd's _draw(), stopping before the drops loop.
-Keep actors, effects, HUD, collision and camera calculations intact.
-After load_room() builds the platforms, replace the previous art child
-with the selected instance. Keep the parent at screen origin.
+Attach the renderer to a screen-space parent behind the actors. Use logical
+pixels, with world-space rectangles and the positive camera scroll distance.
+The gameplay owner supplies collision geometry and handles progression.
 
 ```gdscript
-# Declare var art at class scope.
-if is_instance_valid(art):
-    art.free()
-art = load("res://environment/room_%d.tscn" % room).instantiate()
-art.z_index = -1
-add_child(art)
-art.set_platforms(platforms)
-art.set_camera_x(camera_x)
+const EnvironmentArt = preload("res://environment/biome.gd")
+var art := EnvironmentArt.new()
+
+func show_room(biome_id: int, width: float, ground_y: float,
+        platforms: Array[Rect2], camera_x: float) -> void:
+    art.configure(biome_id, width, ground_y, platforms, camera_x)
+    if not art.is_inside_tree():
+        art.z_index = -1
+        add_child(art)
 ```
 
-Call set_camera_x(camera_x) again after each camera update. Supply the existing
-smoothed offset in logical pixels (0–480). Each layer rounds independently.
-No Camera2D or physics nodes are created. set_platforms takes a snapshot of
-the Array[Rect2] in world coordinates after the scene is ready. Refresh it
-only when geometry changes. Rooms 0 and 1 default to the three 12 px ledges.
-Room 2 has none. The floor is at y=300 across 1120 px, viewed at 640×360.
+Call `art.set_camera_x(camera_x)` after camera updates. The caller bounds
+scroll to the room. Use `art.set_platforms(platforms)` to replace the snapshot
+or configure again to change biomes. Width must be positive. Empty platform
+lists work. The ground extends to the viewport bottom. Scenery repeats every
+640 logical pixels and anchors 300 pixels of art above the floor.
 
-Static draw lists move by transform. Only the fire layer redraws at 12 Hz,
-with 48 ash motes and three sparks per torch. Torches share a radial gradient
-within each room. There are no light passes, shadows or per-particle nodes.
-Profile on Android hardware before setting a frame budget.
+Three cached scenery layers scroll at 12%, 47% and 82%. Surfaces and effects
+scroll at full speed. Each transform rounds independently. Terrain clips the
+last tile to the rounded rectangle edges. Only effects redraw at 12 Hz, with
+visible groups of 13 motes, one shared gradient texture and no light passes,
+physics nodes or shaders. Static draw commands scale with room length.
+Android hardware performance remains unmeasured.
 
-After importing the project, run `godot --headless --script environment/check.gd`
-from the project root to compare previews against gameplay room data and
-check camera alignment.
+## Verification
+
+Run from the project root using Godot 4.5.1. The last command requires a
+display and rewrites the four PNGs after checking the solid top rows.
+
+```sh
+godot --headless --import
+godot --headless -s environment/check.gd
+godot --rendering-method gl_compatibility --resolution 640x360 -s environment/capture.gd
+```
+
+## Artwork and redistribution
+
+The 16 sky, midground, near and tile PNGs under `assets/biomes/` are original
+pixel artwork for this project. The previews include three existing sprites
+from Luis Zuno (@ansimuz), [GothicVania Cemetery](https://opengameart.org/content/gothicvania-cemetery-pack).
+Godot imports the PNGs directly from the repository's existing Environment/sliced-objects
+folder. Citadel uses statue.png, Woods uses tree-2.png and Crypt uses stone-2.png.
+The [creator's bundled terms](../assets/third_party/gothicvania-cemetery/LICENSE.txt)
+dedicate the artwork to the public domain under CC0 1.0, permitting reuse,
+modification and redistribution including commercial use. Credit is optional.
+The separate music license does not apply to these sprites. No audio or demo
+files are imported by this renderer.

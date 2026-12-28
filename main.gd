@@ -283,7 +283,7 @@ func _simulate(delta: float) -> void:
 		p.v += Vector2(0,260*delta)
 		if p.life <= 0:
 			particles.remove_at(i)
-	if cleared() and hero.x > WIDTH-65:
+	if not has_method("_travel") and cleared() and hero.x > WIDTH-65:
 		if room == 2:
 			won = true
 		else:

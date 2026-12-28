@@ -13,11 +13,13 @@ const THRESHOLDS = [
 	[5000, 8500, 9850, 10000, 10000],
 	[4500, 8000, 9750, 9990, 10000],
 ]
+var _affix_rng := RandomNumberGenerator.new()
 var _rng := RandomNumberGenerator.new()
 
 
 func _init(run_seed: int) -> void:
 	_rng.seed = run_seed
+	_affix_rng.seed = run_seed ^ 0xACED
 
 
 static func tier_for(biome: int, ticket: int) -> Item.Tier:
@@ -31,13 +33,29 @@ static func tier_for(biome: int, ticket: int) -> Item.Tier:
 func roll(biome: int) -> Item:
 	var base: Item = catalog[_rng.randi_range(0, catalog.size() - 1)]
 	var tier := tier_for(biome, _rng.randi_range(0, 9999))
-	return make_item(base, tier, _rng.randi_range(0, 1) == 1)
+	return make_item(base, tier, _rng.randi_range(0, 1) == 1, _affix_rng.randi())
 
 
-static func make_item(base: Item, tier: Item.Tier, heavy: bool) -> Item:
+static func make_item(base: Item, tier: Item.Tier, heavy: bool, variant_index: int = 0) -> Item:
 	var item: Item = base.duplicate(true)
 	item.rarity = tier
 	item.modifiers.clear()
+	item.affixes.clear()
+	var attacks := ["fire", "poison", "bleed", "lightning"]
+	var utility := ["riposte", "fury", "harvest"]
+	if tier == Item.Tier.LEGENDARY:
+		if item.slot == Item.Slot.SHIELD:
+			item.affixes.assign(["sanctuary", "riposte"])
+		elif heavy:
+			item.affixes.assign(["fire", "wildfire"])
+		else:
+			item.affixes.assign(["lightning", "tempest"])
+	elif tier >= Item.Tier.RARE:
+		var pool := utility if item.slot == Item.Slot.SHIELD else attacks
+		item.affixes.append(pool[variant_index % pool.size()])
+		if tier == Item.Tier.EPIC:
+			var other := attacks if item.slot == Item.Slot.SHIELD else utility
+			item.affixes.append(other[(variant_index >> 8) % other.size()])
 	if tier == Item.Tier.COMMON:
 		return item
 	if item.slot == Item.Slot.SHIELD:

@@ -56,7 +56,7 @@ func _draw() -> void:
 	for i in range(1, 10):
 		draw_rect(Rect2(39 + roundf(i * 13.8), 10, 1, 11), INK)
 	_text(Vector2(202, 20), str(game.hp), 13, BONE)
-	_text(Vector2(320, 20), "CITADEL %d/3 · 0.5.0" % (game.room + 1), 12, GOLD)
+	_text(Vector2(320, 20),  "ACT %d · 0.6.0" % int(game.get("biome")), 12, GOLD)
 	var tint := JADE if game.rarity else BONE
 	_glyph("attack", Vector2(447, 15), tint)
 	_text(Vector2(520, 20), _item(game.weapon, game.rarity), 11, tint)
@@ -108,5 +108,5 @@ func _result(victory: bool) -> void:
 	_panel(Rect2(136, 88, 368, 148), edge)
 	_glyph("crown" if victory else "skull", Vector2(320, 116), edge, 4)
 	_text(Vector2(320, 163), "CITADEL CLEARED" if victory else "DEFEATED", 24, edge)
-	_text(Vector2(320, 187), "HALL %d / 3    •    %s" % [game.room + 1, Game.WEAPONS[game.weapon]], 12, BONE)
+	_text(Vector2(320, 187), "ROOM %d    •    %s" % [game.room + 1, Game.WEAPONS[game.weapon]], 12, BONE)
 	_text(Vector2(320, 218), "Tap any control or press R to restart", 12, GOLD)
