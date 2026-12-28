@@ -1,0 +1,63 @@
+name: Import CC0 art
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import-art.yml']
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Fetch pinned upstream art
+        env:
+          GIT_LFS_SKIP_SMUDGE: "1"
+        run: |
+          set -eux
+          git init /tmp/asset-source
+          git -C /tmp/asset-source remote add origin https://github.com/series-ai/jam-ready-assets.git
+          git -C /tmp/asset-source sparse-checkout init --cone
+          git -C /tmp/asset-source sparse-checkout set ansimuz-gothicvania-cemetery
+          git -C /tmp/asset-source fetch --depth=1 origin 88e1f81fe021d31420d606c5a38f99aeaa79a151
+          git -C /tmp/asset-source checkout --detach FETCH_HEAD
+          git -C /tmp/asset-source lfs pull --include="ansimuz-gothicvania-cemetery/2D/seasonal-holiday/PNG/**" --exclude=""
+      - name: Verify and stage PNG assets
+        run: |
+          set -eu
+          src=/tmp/asset-source/ansimuz-gothicvania-cemetery/2D/seasonal-holiday
+          dst=assets/third_party/gothicvania-cemetery
+          mkdir -p "$dst"
+          cp -r "$src/PNG" "$dst/"
+          cp "$src/License.txt" "$dst/LICENSE.txt"
+          python - <<'PY'
+          from pathlib import Path
+          root = Path("assets/third_party/gothicvania-cemetery/PNG")
+          files = list(root.rglob("*.png"))
+          assert len(files) >= 30, "Incomplete asset set"
+          for file in files:
+              assert file.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), f"Invalid PNG: {file}"
+          assert list(root.glob("Sprites/hero/hero-idle/*.png"))
+          assert list(root.glob("Sprites/hero/hero-run/*.png"))
+          assert (root / "Environment/background.png").is_file()
+          print(f"Verified {len(files)} PNG files")
+          PY
+          printf '%s\n' '# GothicVania Cemetery' 'Artwork: Luis Zuno (Ansimuz), CC0-1.0.' 'Source: https://ansimuz.itch.io/gothicvania-cemetery' 'Mirror: https://github.com/series-ai/jam-ready-assets/tree/88e1f81fe021d31420d606c5a38f99aeaa79a151/ansimuz-gothicvania-cemetery' 'PNG artwork only; no music or demo code imported.' > "$dst/README.md"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ashbound-GothicVania-CC0
+          path: assets/third_party/gothicvania-cemetery/
+          if-no-files-found: error
+      - name: Commit verified assets
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/third_party/gothicvania-cemetery
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Import verified CC0 GothicVania Cemetery PNG artwork"
+          git push origin HEAD:main
