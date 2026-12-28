@@ -1,0 +1,11 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://items/item.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Axe"
+visual_id = &"axe"
+damage = 27.0
+speed = 2.45
+reach = 52.0

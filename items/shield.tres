@@ -1,0 +1,14 @@
+[gd_resource type="Resource" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://items/item.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+title = "Shield"
+visual_id = &"shield"
+damage = 0.0
+speed = 0.0
+reach = 0.0
+slot = 1
+block = 20.0
+mobility = -5.0
