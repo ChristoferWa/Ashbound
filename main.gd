@@ -1,7 +1,23 @@
 extends Node2D
 
 const GROUND := 300.0
-const SPEED := 155.0
+const SPEED := 180.0
+const WIDTH := 1120.0
+const WEAPONS := ["Greatsword", "Longsword", "Daggers"]
+var room := 0
+var weapon := 0
+var rarity := 0
+var camera_x := 0.0
+var parry := 0.0
+var combo_window := 0.0
+var attack_duration := 0.4
+var pending_hit := false
+var won := false
+var drops: Array[Dictionary] = []
+var arrows: Array[Dictionary] = []
+var particles: Array[Dictionary] = []
+var platforms: Array[Rect2] = []
+
 var hero := Vector2(90, GROUND)
 var velocity := Vector2.ZERO
 var facing := 1
@@ -17,7 +33,7 @@ var fingers: Dictionary = {}
 var shake := 0.0
 var freeze := 0.0
 var elapsed := 0.0
-var buttons := {"left": Vector2(38, 322), "right": Vector2(104, 322), "jump": Vector2(530, 312), "attack": Vector2(600, 270), "dodge": Vector2(600, 330)}
+var buttons := {"left": Vector2(38, 322), "right": Vector2(104, 322), "jump": Vector2(510, 325), "attack": Vector2(606, 269), "dodge": Vector2(606, 331), "parry": Vector2(545, 255), "loot": Vector2(320, 325)}
 var font := ThemeDB.fallback_font
 
 func _ready() -> void:
@@ -35,7 +51,85 @@ func reset_game() -> void:
 	invulnerable = 0.0
 	freeze = 0.0
 	fingers.clear()
-	enemies = [{"x": 355.0, "hp": 60, "timer": 0.0, "kind": 0}, {"x": 510.0, "hp": 85, "timer": 0.0, "kind": 1}]
+	room = 0
+	weapon = 0
+	rarity = 0
+	won = false
+	load_room()
+
+func load_room() -> void:
+	hero = Vector2(65, GROUND)
+	velocity = Vector2.ZERO
+	camera_x = 0
+	jumps = 0
+	attack_time = 0
+	pending_hit = false
+	dodge_time = 0
+	parry = 0
+	cooldown = 0
+	invulnerable = 0
+	combo_window = 0
+	enemies.clear()
+	drops.clear()
+	arrows.clear()
+	particles.clear()
+	platforms = [Rect2(190, 225, 125, 12), Rect2(445, 174, 110, 12), Rect2(690, 228, 140, 12)] if room < 2 else []
+	match room:
+		0:
+			spawn(310, 0)
+			spawn(625, 1)
+			spawn(910, 0)
+		1:
+			spawn(280, 2)
+			spawn(550, 1)
+			spawn(830, 2)
+			spawn(980, 0)
+		2:
+			spawn(750, 3)
+
+func spawn(x: float, kind: int) -> void:
+	var health: int = [65, 45, 50, 320][kind]
+	enemies.append({"x": x, "hp": health, "max_hp": health, "timer": 0.0, "kind": kind, "hurt": 0.0, "dir": -1.0})
+
+func cleared() -> bool:
+	return enemies.all(func(e): return e.hp <= 0)
+
+func burst(pos: Vector2, tint: Color) -> void:
+	for i in range(12):
+		particles.append({"p": pos, "v": Vector2(randf_range(-100,100),randf_range(-110,20)), "life": randf_range(0.15,0.4), "color": tint})
+
+func hurt_player(amount: int) -> void:
+	if parry > 0:
+		parry = 0
+		invulnerable = 0.35
+		freeze = 0.06
+		burst(hero + Vector2(0,-30), Color("#f5d580"))
+		return
+	if invulnerable > 0:
+		return
+	hp = maxi(0,hp-amount)
+	invulnerable = 0.65
+	shake = 6
+	burst(hero + Vector2(0,-25),Color("#d45e58"))
+
+func strike() -> void:
+	var reach: float = [85.0,63.0,43.0][weapon]
+	var power: int = [29,21,13][weapon] + rarity * 4
+	if combo == 3:
+		power = int(power * 1.5)
+	for enemy in enemies:
+		var offset: float = enemy.x - hero.x
+		if enemy.hp > 0 and absf(offset) < reach and offset * facing >= -15 and hero.y > GROUND - 58:
+			enemy.hp -= power
+			enemy.hurt = 0.16
+			enemy.timer = maxf(0, enemy.timer - 0.18)
+			enemy.x = clampf(enemy.x + facing * (9 if enemy.kind == 3 else 20),30,WIDTH-30)
+			burst(Vector2(enemy.x,GROUND-30),Color("#f0c77e"))
+			shake = 5 if weapon == 0 else 3
+			freeze = 0.065 if weapon == 0 else 0.035
+			if enemy.hp <= 0:
+				drops.append({"x": enemy.x,"weapon": (weapon + randi_range(1,2)) % 3,"rarity": int(room > 0 and randf() < 0.3)})
+
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -55,6 +149,8 @@ func _input(event: InputEvent) -> void:
 			KEY_SPACE: perform("jump")
 			KEY_J: perform("attack")
 			KEY_K: perform("dodge")
+			KEY_L: perform("parry")
+			KEY_E: perform("loot")
 			KEY_R: reset_game()
 
 func button_at(p: Vector2) -> String:
@@ -64,8 +160,9 @@ func button_at(p: Vector2) -> String:
 	return ""
 
 func perform(action: String) -> void:
-	if hp <= 0:
-		reset_game()
+	if hp <= 0 or won:
+		if action != "":
+			reset_game()
 		return
 	match action:
 		"jump":
@@ -77,67 +174,125 @@ func perform(action: String) -> void:
 				dodge_time = 0.20
 				cooldown = 0.7
 				invulnerable = 0.24
+		"parry":
+			if cooldown <= 0:
+				parry = 0.22
+				cooldown = 0.65
+		"loot":
+			for i in range(drops.size()-1,-1,-1):
+				if absf(drops[i].x - hero.x) < 70:
+					weapon = drops[i].weapon
+					rarity = drops[i].rarity
+					drops.remove_at(i)
+					break
 		"attack":
-			if attack_time <= 0:
-				combo = combo % 3 + 1
-				attack_time = 0.26 if combo < 3 else 0.40
-				for enemy in enemies:
-					var offset: float = enemy.x - hero.x
-					if enemy.hp > 0 and absf(offset) < 76 and offset * facing >= -12 and hero.y > GROUND - 60:
-						enemy.hp -= 20 if combo < 3 else 35
-						enemy.x += facing * 13
-						shake = 4
-						freeze = 0.045
+			if attack_time <= 0 and dodge_time <= 0:
+				combo = combo % 3 + 1 if combo_window > 0 else 1
+				combo_window = 1.0
+				attack_duration = [0.46,0.32,0.23][weapon]
+				if combo == 3:
+					attack_duration *= 1.25
+				attack_time = attack_duration
+				pending_hit = true
 
 func _physics_process(delta: float) -> void:
 	elapsed += delta
 	queue_redraw()
-	if hp <= 0:
+	if hp <= 0 or won:
 		return
 	if freeze > 0:
 		freeze -= delta
 		return
-	attack_time = maxf(0, attack_time - delta)
-	dodge_time = maxf(0, dodge_time - delta)
-	cooldown = maxf(0, cooldown - delta)
-	invulnerable = maxf(0, invulnerable - delta)
-	shake = maxf(0, shake - delta * 20)
+	attack_time = maxf(0,attack_time-delta)
+	combo_window = maxf(0,combo_window-delta)
+	parry = maxf(0,parry-delta)
+	dodge_time = maxf(0,dodge_time-delta)
+	cooldown = maxf(0,cooldown-delta)
+	invulnerable = maxf(0,invulnerable-delta)
+	shake = maxf(0,shake-delta*20)
+	if pending_hit and attack_time <= attack_duration * 0.6:
+		pending_hit = false
+		strike()
 	var direction := int(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT) or fingers.values().has("right")) - int(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT) or fingers.values().has("left"))
-	if direction != 0 and dodge_time <= 0:
+	if direction != 0 and dodge_time <= 0 and attack_time <= 0:
 		facing = direction
-	velocity.x = facing * 340.0 if dodge_time > 0 else direction * SPEED
+	var target := direction * SPEED * (0.5 if attack_time > 0 else 1.0)
+	velocity.x = facing * 350.0 if dodge_time > 0 else move_toward(velocity.x,target,1400*delta)
 	velocity.y += 850 * delta
+	var old_y := hero.y
 	hero += velocity * delta
-	hero.x = clampf(hero.x, 20, 620)
+	hero.x = clampf(hero.x,20,WIDTH-20)
+	if velocity.y >= 0:
+		for platform in platforms:
+			if old_y <= platform.position.y and hero.y >= platform.position.y and hero.x >= platform.position.x and hero.x <= platform.end.x:
+				hero.y = platform.position.y
+				velocity.y = 0
+				jumps = 0
 	if hero.y >= GROUND:
 		hero.y = GROUND
 		velocity.y = 0
 		jumps = 0
+	camera_x = lerpf(camera_x,clampf(hero.x-270,0,WIDTH-640),minf(1,delta*7))
 	for enemy in enemies:
 		if enemy.hp <= 0:
 			continue
-		var distance: float = hero.x - enemy.x
-		if absf(distance) > 31:
-			enemy.x += signf(distance) * (48.0 if enemy.kind == 0 else 28.0) * delta
-			enemy.timer = maxf(0, enemy.timer - delta)
+		enemy.hurt = maxf(0,enemy.hurt-delta)
+		if enemy.hurt > 0:
+			continue
+		var distance: float = hero.x-enemy.x
+		var kind: int = enemy.kind
+		var reach: float = [36.0,235.0,45.0,82.0][kind]
+		var pace: float = [56.0,38.0,115.0,48.0][kind]
+		var windup: float = [0.75,1.15,0.52,1.05][kind]
+		if enemy.timer < 0:
+			enemy.timer = minf(0,enemy.timer+delta)
+		elif enemy.timer == 0 and absf(distance) > reach:
+			enemy.x += signf(distance)*pace*delta
+			enemy.dir = signf(distance)
 		else:
+			if enemy.timer == 0:
+				enemy.dir = signf(distance)
 			enemy.timer += delta
-			if enemy.timer >= 0.85:
-				enemy.timer = 0
-				if invulnerable <= 0 and hero.y > GROUND - 48:
-					hp = maxi(0, hp - (10 if enemy.kind == 0 else 18))
-					invulnerable = 0.7
-					shake = 5
+			if enemy.timer >= windup:
+				enemy.timer = -0.55
+				if kind == 1:
+					arrows.append({"p":Vector2(enemy.x,GROUND-30),"v":enemy.dir*260.0})
+				elif absf(distance) < reach+20 and hero.y > GROUND-50 and distance*enemy.dir >= -12:
+					hurt_player([12,9,14,25][kind])
+	for i in range(arrows.size()-1,-1,-1):
+		var shot: Dictionary = arrows[i]
+		var pos: Vector2 = shot.p
+		pos.x += shot.v*delta
+		shot.p = pos
+		if pos.x < 0 or pos.x > WIDTH:
+			arrows.remove_at(i)
+		elif pos.distance_to(hero+Vector2(0,-28)) < 19:
+			hurt_player(10)
+			arrows.remove_at(i)
+	for i in range(particles.size()-1,-1,-1):
+		var p: Dictionary = particles[i]
+		p.life -= delta
+		p.p += p.v*delta
+		p.v += Vector2(0,260*delta)
+		if p.life <= 0:
+			particles.remove_at(i)
+	if cleared() and hero.x > WIDTH-65:
+		if room == 2:
+			won = true
+		else:
+			room += 1
+			hp = mini(100,hp+25)
+			load_room()
 
 func _draw() -> void:
 	draw_rect(Rect2(0, 0, 640, 360), Color("#131b2b"))
 	for i in range(13):
-		var x := float(i * 57) - hero.x * 0.06
+		var x := float(i * 57) - camera_x * 0.12
 		var h := float(85 + (i * 43) % 120)
 		draw_rect(Rect2(x, 270 - h, 42, h), Color("#202b3e"))
 		draw_rect(Rect2(x + 8, 278 - h, 5, h - 8), Color("#2d394b"))
 	for i in range(9):
-		var x := float(i * 84) - hero.x * 0.12
+		var x := float(i * 84) - camera_x * 0.23
 		draw_rect(Rect2(x, 90, 12, 210), Color("#334050"))
 		draw_rect(Rect2(x - 5, 87, 22, 8), Color("#485469"))
 		draw_rect(Rect2(x - 4, 161, 8, 16), Color("#a56c43"))
@@ -145,7 +300,20 @@ func _draw() -> void:
 	for i in range(32):
 		draw_rect(Rect2(i * 20, 300, 19, 5), Color("#69717d"))
 		draw_rect(Rect2(i * 20, 307, 19, 12), Color("#3d424e"))
-	draw_set_transform(Vector2(roundf(hero.x + sin(elapsed * 90) * shake), roundf(hero.y)), 0, Vector2(facing, 1))
+	for platform in platforms:
+		draw_rect(Rect2(platform.position-Vector2(camera_x,0),platform.size),Color("#53566a"))
+		draw_rect(Rect2(platform.position-Vector2(camera_x,0),Vector2(platform.size.x,3)),Color("#8b8b94"))
+	for drop in drops:
+		var x: float = drop.x-camera_x
+		draw_line(Vector2(x-8,292),Vector2(x+8,270),Color("#8fe5ac") if drop.rarity else Color("#d5d9de"),4)
+	for shot in arrows:
+		var p: Vector2 = shot.p-Vector2(camera_x,0)
+		draw_line(p,p-Vector2(signf(shot.v)*15,0),Color("#e4b56b"),3)
+	for particle in particles:
+		draw_rect(Rect2(particle.p-Vector2(camera_x,0),Vector2(3,3)),particle.color)
+	if cleared():
+		draw_rect(Rect2(WIDTH-camera_x-48,235,26,65),Color("#53a987"))
+	draw_set_transform(Vector2(roundf(hero.x - camera_x + sin(elapsed * 90) * shake), roundf(hero.y)), 0, Vector2(facing, 1))
 	var bob := roundf(sin(elapsed * 17) * 2) if absf(velocity.x) > 0 else 0.0
 	var body := Color("#343d55") if invulnerable <= 0 else Color("#76899c")
 	draw_rect(Rect2(-9, -35, 18, 19), body)
@@ -159,9 +327,9 @@ func _draw() -> void:
 	draw_rect(Rect2(2,-4+bob,11,4), Color("#1c202c"))
 	draw_rect(Rect2(-10,-25,20,4), Color("#9c674b"))
 	if attack_time > 0:
-		var a := -1.6 + (1.0 - attack_time / (0.40 if combo == 3 else 0.26)) * 3.2
-		draw_line(Vector2(7,-29), Vector2(7,-29) + Vector2(cos(a),sin(a))*53, Color("#cddbe6"), 8)
-		draw_arc(Vector2(7,-29), 58, a-0.65, a, 16, Color("#8be4f3"), 5)
+		var a := -1.6 + (1.0 - attack_time / (attack_duration)) * 3.2
+		draw_line(Vector2(7,-29), Vector2(7,-29) + Vector2(cos(a),sin(a))*[68.0,48.0,30.0][weapon], Color("#cddbe6"), [10.0,6.0,4.0][weapon])
+		draw_arc(Vector2(7,-29), [72.0,52.0,34.0][weapon], a-0.65, a, 16, Color("#8be4f3"), 5)
 	else:
 		draw_line(Vector2(8,-30),Vector2(-36,-58),Color("#8b9aac"),10)
 		draw_line(Vector2(8,-30),Vector2(16,-25),Color("#97664c"),5)
@@ -169,24 +337,27 @@ func _draw() -> void:
 	for enemy in enemies:
 		if enemy.hp <= 0:
 			continue
-		var x: float = enemy.x
-		var h := 38 if enemy.kind == 0 else 54
-		var tint := Color("#d78757") if enemy.timer > 0.5 else Color("#657e77")
+		var x: float = enemy.x-camera_x
+		var h: int = [44,40,32,88][enemy.kind]
+		var tint: Color = Color("#f9e5d4") if enemy.hurt > 0 else (Color("#d78757") if enemy.timer > 0.25 else [Color("#657e77"),Color("#74628b"),Color("#9a5c55"),Color("#7b8296")][enemy.kind])
 		draw_rect(Rect2(x-12,GROUND-h,24,h),tint)
 		draw_rect(Rect2(x-8,GROUND-h-8,16,14),Color("#374743"))
 		draw_rect(Rect2(x-5,GROUND-h-4,10,3),Color("#ecb16a"))
 		draw_rect(Rect2(x-16,GROUND-h-15,32,3),Color("#3a2831"))
-		draw_rect(Rect2(x-16,GROUND-h-15,32*maxf(0,enemy.hp)/(60.0 if enemy.kind==0 else 85.0),3),Color("#c25858"))
+		draw_rect(Rect2(x-16,GROUND-h-15,32*maxf(0,enemy.hp)/float(enemy.max_hp),3),Color("#c25858"))
 	draw_rect(Rect2(18,18,124,10),Color("#432c38"))
 	draw_rect(Rect2(20,20,120*hp/100.0,6),Color("#d96464"))
-	draw_string(font,Vector2(18,15),"ASHBOUND  0.1.0",HORIZONTAL_ALIGNMENT_LEFT,-1,11,Color("#dce4ef"))
+	draw_string(font,Vector2(18,15),"ASHBOUND  0.3.0",HORIZONTAL_ALIGNMENT_LEFT,-1,11,Color("#dce4ef"))
+	draw_string(font,Vector2(180,20),"FALLEN CITADEL  %d/3  |  %s" % [room+1,WEAPONS[weapon]],HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#dce4ef"))
+	if cleared() and not won:
+		draw_string(font,Vector2(260,42),"EXIT  >>",HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("#8fe5ac"))
 	for key in buttons:
 		var p: Vector2 = buttons[key]
 		draw_circle(p,25,Color(0.10,0.14,0.20,0.72))
 		draw_arc(p,25,0,TAU,32,Color("#7e8ba0"),1.5)
-		var label: String = {"left":"<","right":">","jump":"JUMP","attack":"HIT","dodge":"ROLL"}[key]
+		var label: String = {"left":"<","right":">","jump":"JUMP","attack":"HIT","dodge":"ROLL","parry":"PARRY","loot":"LOOT"}[key]
 		draw_string(font,p+Vector2(-font.get_string_size(label,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x/2,4),label,HORIZONTAL_ALIGNMENT_LEFT,-1,11,Color.WHITE)
-	if hp <= 0 or enemies.all(func(e): return e.hp <= 0):
+	if hp <= 0 or won:
 		draw_rect(Rect2(150,120,340,90),Color(0.06,0.08,0.13,0.92))
-		draw_string(font,Vector2(215,155),"DEFEATED" if hp <= 0 else "AREA CLEARED",HORIZONTAL_ALIGNMENT_LEFT,-1,24,Color.WHITE)
-		draw_string(font,Vector2(185,185),"R to restart / tap after defeat",HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color.WHITE)
+		draw_string(font,Vector2(215,155),"DEFEATED" if hp <= 0 else "CITADEL CLEARED",HORIZONTAL_ALIGNMENT_LEFT,-1,24,Color.WHITE)
+		draw_string(font,Vector2(185,185),"R to restart / tap to restart",HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color.WHITE)
