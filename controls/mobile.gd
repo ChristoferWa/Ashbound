@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 const Layout = preload("res://settings/layout.gd")
+const HUD = preload("res://ui/hud.gd")
 const Game = preload("res://main.gd")
 enum Mode { PLAY, MENU, EDIT, COMPARE }
 
@@ -18,6 +19,9 @@ var game: Game
 var original_buttons: Dictionary
 var accept_item: Callable
 var original_input := false
+var joystick_finger := -1
+var joystick_axis := 0.0
+var context_label := ""
 
 func _ready() -> void:
 	game = get_parent() as Game
@@ -92,9 +96,50 @@ func _draw_gear() -> void:
 		gear.draw_line(center + axis * 8, center + axis * 13, gold, 4)
 	gear.draw_arc(center, 7, 0, TAU, 32, gold, 5, true)
 
+func _process(_delta: float) -> void:
+	if mode == Mode.PLAY:
+		context_label = _context()
+		$Surface.queue_redraw()
+
+func _context() -> String:
+	if not game or game.hp <= 0 or game.won:
+		return "RESTART"
+	for drop in game.drops:
+		if absf(drop.x-game.hero.x) < 100:
+			return "LOOT"
+	var field = game.get("field")
+	if field and field.run:
+		if not field.run.nearby(field._room,game.hero).is_empty():
+			return "COLLECT"
+		for site in field._sites:
+			if game.hero.distance_to(site.point) <= 48:
+				if site.kind == "chest" and field.run.chest_state(field._room,site.id) != "ready":
+					continue
+				return {"chest":"OPEN","merchant":"SHOP","rest":"REFILL"}.get(site.kind,"USE")
+		if not field.run.bag.is_empty():
+			return "BAG"
+	return ""
+
+func _visible_action(id: String) -> bool:
+	return mode == Mode.EDIT or id != "interact" or context_label != ""
+
+func _icon(surface: Control, id: String, point: Vector2, radius: float, ink: Color) -> void:
+	var key := "heart" if id == "heal" else ("loot" if id == "interact" else id)
+	if not HUD.GLYPHS.has(key):
+		return
+	var rows: Array = HUD.GLYPHS[key]
+	var px := maxf(1, floorf(radius/5))
+	var start := (point-Vector2(rows[0].length(),rows.size())*px/2).round()
+	for y in rows.size():
+		for x in rows[y].length():
+			if rows[y][x] == "#":
+				surface.draw_rect(Rect2(start+Vector2(x,y)*px,Vector2.ONE*px),ink)
+
 func _draw_buttons() -> void:
 	var surface: Control = $Surface
 	for id in layout.entries:
+		if not _visible_action(id):
+			continue
 		var circle := layout.circle(id, area)
 		var point := Vector2(circle.x, circle.y)
 		var active: bool = ($Editor.selected == id if mode == Mode.EDIT else is_held(id))
@@ -103,7 +148,18 @@ func _draw_buttons() -> void:
 		surface.draw_circle(point, circle.z, Color(Color("92542f" if active else "201b2d"), alpha))
 		ink.a = alpha
 		surface.draw_arc(point, circle.z - 1, 0, TAU, 48, ink, 2, true)
+		if id == "joystick":
+			surface.draw_circle(point+Vector2(joystick_axis*circle.z*0.55,0),circle.z*0.45,Color(ink,0.65))
+			continue
+		if mode == Mode.PLAY and id not in ["interact","heal"]:
+			_icon(surface,id,point,circle.z,ink)
+			continue
 		var label: String = labels.get(id, id.to_upper())
+		if id == "interact" and mode == Mode.PLAY:
+			label = context_label
+		if id == "heal" and mode == Mode.PLAY:
+			var field = game.get("field")
+			label = "HP %d" % field.run.flask.charges if field and field.run else "HEAL"
 		var font := ThemeDB.fallback_font
 		var pixels := 13
 		while pixels > 7 and font.get_string_size(label, 0, -1, pixels).x > circle.z * 1.8:
@@ -119,6 +175,8 @@ func hit(point: Vector2) -> String:
 		keys.erase($Editor.selected)
 		keys.push_front($Editor.selected)
 	for id in keys:
+		if not _visible_action(id):
+			continue
 		var circle := layout.circle(id, area)
 		if point.distance_to(Vector2(circle.x, circle.y)) <= circle.z:
 			return id
@@ -130,6 +188,8 @@ func is_held(id: String) -> bool:
 func clear_input() -> void:
 	var previous := held.values()
 	held.clear()
+	joystick_finger = -1
+	joystick_axis = 0.0
 	if is_node_ready():
 		$Editor.finger = -1
 		$Surface.queue_redraw()
@@ -156,7 +216,7 @@ func _input(event: InputEvent) -> void:
 				resume()
 		elif mode == Mode.PLAY and game:
 			if event.physical_keycode == KEY_E:
-				_loot()
+				_interact()
 			else:
 				game._input(event)
 		return
@@ -175,12 +235,23 @@ func _input(event: InputEvent) -> void:
 				pause_game()
 				return
 			held[index] = ""
+			if hit(event.position) == "joystick" and joystick_finger == -1:
+				joystick_finger = index
 		else:
 			_transition(index, "")
+			if joystick_finger == index:
+				joystick_finger = -1
+				joystick_axis = 0.0
 			held.erase(index)
 			return
 	if held.has(index):
-		_transition(index, hit(event.position))
+		if joystick_finger == index:
+			var circle := layout.circle("joystick",area)
+			joystick_axis = clampf((event.position.x-circle.x)/circle.z,-1,1)
+			_transition(index,"left" if joystick_axis < -0.18 else ("right" if joystick_axis > 0.18 else ""))
+		else:
+			var id := hit(event.position)
+			_transition(index,"" if id == "joystick" else id)
 
 func _transition(index: int, id: String) -> void:
 	var old: String = held.get(index, "")
@@ -191,8 +262,11 @@ func _transition(index: int, id: String) -> void:
 	if old != "" and not is_held(old):
 		action_released.emit(old)
 	if id != "":
+		if id == "interact":
+			_interact()
+			return
 		action_pressed.emit(id)
-		if game and mode == Mode.PLAY and Layout.DEFAULTS.has(id):
+		if game and mode == Mode.PLAY and (Layout.DEFAULTS.has(id) or id in ["left","right"]):
 			if id == "loot":
 				_loot()
 			else:
@@ -256,6 +330,16 @@ func _summary(item) -> String:
 	if item.slot == 1:
 		return "%s | %.0f%% block" % [item.label(), item.stat("block")]
 	return "%s | %.1f dmg / %.2f speed / %.0f reach" % [item.label(), item.stat("damage"), item.stat("speed"), item.stat("reach")]
+
+func _interact() -> void:
+	if game.hp <= 0 or game.won:
+		game.perform("loot")
+		return
+	for drop in game.drops:
+		if absf(drop.x-game.hero.x) < 100:
+			_loot()
+			return
+	action_pressed.emit("interact")
 
 func _loot() -> void:
 	if game.hp <= 0 or game.won:

@@ -2,6 +2,7 @@ extends "res://inventory/run.gd"
 
 const World = preload("res://world/run.gd")
 const Registry = preload("res://enemies/expansion/registry.gd")
+const MonsterArt = preload("res://visuals/monster_pack.gd")
 const Trap = preload("res://hazards/trap.gd")
 const EnvironmentArt = preload("res://environment/biome.gd")
 const Field = preload("res://encounters/field.gd")
@@ -59,6 +60,13 @@ func load_room() -> void:
 		if data.encounter_type == "boss" and unit.rank != "boss":
 			continue
 		Registry.spawn(self, unit.position.x, id, unit.rank == "elite")
+		var family: String = {0:"goblin",4:"rat",5:"slime",7:"mushroom",8:"bat",10:"skeleton",11:"flying_eye"}.get(id,"")
+		if id == 5 and unit.rank == "elite":
+			family = "mimic"
+		if not family.is_empty():
+			var sprite := MonsterArt.new(id,family)
+			if not sprite.spec.is_empty():
+				visuals[visuals.size()-1] = sprite
 	for hazard in data.hazards:
 		if data.encounter_type != "boss":
 			traps.append(Trap.new(["spikes","toxic_pool","falling_debris","timed_blades"][biome-1],hazard.bounds.get_center().x,1.5))

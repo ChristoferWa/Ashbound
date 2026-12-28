@@ -21,8 +21,8 @@ func bind(game: Game, mobile: Mobile, heal_center: Vector2, use_center: Vector2)
 	_game = game
 	_mobile = mobile
 	add_child(market)
-	mobile.register_action("heal", "HEAL", heal_center)
-	mobile.register_action("interact", "USE", use_center)
+	mobile.register_action("heal", "HEAL", Vector2(0.30,0.03), 40)
+	mobile.register_action("interact", "USE", Vector2(0.50,0.91), 64)
 	mobile.action_pressed.connect(action)
 	mobile.collect_requested.connect(_collect)
 
