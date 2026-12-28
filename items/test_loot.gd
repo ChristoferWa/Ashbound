@@ -29,7 +29,7 @@ func _initialize() -> void:
 		var a := first.roll(biome)
 		var b := replay.roll(biome)
 		assert(a != b and a.visual_id == b.visual_id)
-		assert(a.rarity == b.rarity and a.modifiers == b.modifiers)
+		assert(a.rarity == b.rarity and a.modifiers == b.modifiers and a.affixes == b.affixes)
 		seen[a.visual_id] = true
 		if a.rarity == Item.Tier.LEGENDARY:
 			assert(biome == 4)
@@ -37,10 +37,11 @@ func _initialize() -> void:
 	assert(legends > 0 and seen.size() == 7)
 
 	for base: Item in Loot.catalog:
-		assert(base.modifiers.is_empty())
+		assert(base.modifiers.is_empty() and base.affixes.is_empty())
 		for tier in range(1, 5):
 			for heavy in [true, false]:
 				var item := Loot.make_item(base, tier, heavy)
+				assert(item.affixes.size() == [0,0,1,2,2][tier])
 				if item.slot == Item.Slot.WEAPON:
 					assert((item.stat("damage") - base.damage) * (item.stat("speed") - base.speed) < 0)
 					var ratio := item.stat("damage") * item.stat("speed") / (base.damage * base.speed)

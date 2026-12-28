@@ -13,6 +13,20 @@ enum Slot { WEAPON, SHIELD }
 @export var block: float # Percentage points
 @export var mobility: float # Percentage points
 @export var modifiers: Dictionary[String, float] = {}
+@export var affixes: Array[String] = []
+
+const EFFECTS := {
+	"fire": "Fire · 2 damage every 0.5s for 1.5s",
+	"poison": "Poison · 2 damage each second for 5s",
+	"bleed": "Bleed · 3 damage per stack after 1s (max 3)",
+	"lightning": "Chain lightning · 4 to a nearby foe, 1s cooldown",
+	"riposte": "Perfect parry · +20% damage for 2s",
+	"fury": "Fury · +15% speed at 35 HP or less",
+	"harvest": "Harvest · heal 4 on kill below 50 HP",
+	"wildfire": "Wildfire · burning kills ignite nearby foes",
+	"tempest": "Tempest · perfect parry empowers your next hit to shock all nearby foes for 8",
+	"sanctuary": "Sanctuary · perfect parry heals 6 over 3s",
+}
 
 
 func stat(key: String) -> float:
