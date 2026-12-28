@@ -73,7 +73,11 @@ func load_room() -> void:
 	drops.clear()
 	arrows.clear()
 	particles.clear()
-	platforms = [Rect2(190, 225, 125, 12), Rect2(445, 174, 110, 12), Rect2(690, 228, 140, 12)] if room < 2 else []
+	platforms.clear()
+	if room < 2:
+		platforms.append(Rect2(190, 225, 125, 12))
+		platforms.append(Rect2(445, 174, 110, 12))
+		platforms.append(Rect2(690, 228, 140, 12))
 	match room:
 		0:
 			spawn(310, 0)
