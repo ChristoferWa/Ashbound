@@ -1,6 +1,7 @@
 extends Node2D
 
 const Run = preload("res://economy/run.gd")
+const RunFlask = preload("res://progression/run_flask.gd")
 const Item = preload("res://items/item.gd")
 const Mobile = preload("res://controls/mobile.gd")
 const Market = preload("res://economy/merchant_ui.gd")
@@ -137,7 +138,7 @@ func _draw() -> void:
 	if run == null or _room.is_empty():
 		return
 	var status := "%d gold   %d ore   Bag %d   Flask %d/%d" % [
-		run.gold, run.materials.get("ore",0), run.bag.size(), run.flask.charges, int(run.flask.get("max_charges")) if run.flask is preload("res://progression/run_flask.gd") else 2]
+		run.gold, run.materials.get("ore",0), run.bag.size(), run.flask.charges, int(run.flask.get("max_charges")) if run.flask is RunFlask else 2]
 	if run.flask.cooldown > 0:
 		status += "  %.1fs" % run.flask.cooldown
 	if run.ward:
@@ -169,7 +170,7 @@ func _draw() -> void:
 		draw_string(ThemeDB.fallback_font, point - Vector2(48,32), label, HORIZONTAL_ALIGNMENT_CENTER,96,13,color)
 	for marker in run.markers(_room):
 		draw_circle(marker[0] - offset - Vector2(0,8),4,Color(COLORS[marker[1]]))
-	var hero := _game.hero - offset
+	var hero: Vector2 = _game.hero - offset
 	if run.flask.remaining > 0:
 		var progress := 1.0 - run.flask.remaining / run.flask.DURATION
 		var lift := sin(PI * progress)
