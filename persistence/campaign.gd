@@ -41,7 +41,8 @@ func _ready() -> void:
 	button.custom_minimum_size.y = 44
 	$Mobile/Menu.add_child(button)
 	button.pressed.connect(_open)
-	_open()
+	if not external_save:
+		_open()
 
 
 func _warn(message: String) -> void:
@@ -63,6 +64,7 @@ func _dismiss() -> void:
 
 
 func _play() -> void:
+	get_tree().paused = false
 	playing = true
 	elapsed_fraction = 0
 	_last_transaction = _transaction()

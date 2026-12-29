@@ -45,20 +45,40 @@ func _request_resume() -> void:
 		_open_campaign.call_deferred(true)
 
 func _open_campaign(resume_run: bool) -> void:
-	remove_child(current)
-	current.queue_free()
-	current = load("res://persistence/campaign.tscn").instantiate()
-	current.external_save = saves
-	current.progression_service = account
-	current.relic_service = relics
-	current.return_requested.connect(func(): show_refuge.call_deferred())
-	current.set_progression(adapter.flags())
-	current.progression_changed.connect(_discover)
-	add_child(current)
+	var scene := load("res://persistence/campaign.tscn") as PackedScene
+	if scene == null:
+		current.show_panel("Could not load campaign. Please try again.")
+		return
+	var candidate := scene.instantiate()
+	if candidate == null or not candidate.has_method("_new_run"):
+		if candidate != null:
+			candidate.free()
+		current.show_panel("Campaign script failed to load.")
+		return
+	var refuge := current
+	candidate.external_save = saves
+	candidate.progression_service = account
+	candidate.relic_service = relics
+	candidate.return_requested.connect(func(): show_refuge.call_deferred())
+	candidate.set_progression(adapter.flags())
+	candidate.progression_changed.connect(_discover)
+	add_child(candidate)
 	if resume_run:
-		current._continue()
+		candidate._continue()
 	else:
-		current._new_run()
+		candidate._new_run()
+	if not candidate.playing:
+		remove_child(candidate)
+		candidate.queue_free()
+		relics.end_run()
+		get_tree().paused = false
+		refuge.refresh()
+		refuge.show_panel("Could not start run. Save retained.")
+		return
+	current = candidate
+	remove_child(refuge)
+	refuge.queue_free()
+
 
 func _discover(snapshot: Dictionary) -> void:
 	saves.profile.arsenal_discoveries = snapshot.get("discoveries",[])
