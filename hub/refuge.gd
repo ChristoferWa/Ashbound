@@ -98,17 +98,27 @@ func talk() -> void:
 	show_panel("")
 
 func show_panel(message: String) -> void:
+	if active == "characters":
+		var hint := "Finish the saved run to change characters" if state.has_save else "Choose a character for your next run"
+		$Interface/Panel.present("Characters", hint, state.characters.rows, state, message)
+		return
 	var rows: Array = state.get(active, [])
 	if active == "gatekeeper":
 		rows = [{"id":"start", "title":"Begin a new run", "detail":"Depart", "enabled":true}]
 		if state.has_save:
 			rows.append({"id":"resume", "title":"Continue saved run", "detail":"Resume", "enabled":true})
+		if state.has("characters"):
+			rows.append({"id":"characters", "title":"Characters", "detail":state.characters.name, "enabled":true})
 	$Interface/Panel.present(active.capitalize(), HINTS[IDS.find(active)], rows, state, message)
 
 func select(id: String) -> void:
 	if active == "":
 		return
 	if active == "gatekeeper":
+		if id == "characters" and state.has("characters"):
+			active = "characters"
+			show_panel("")
+			return
 		if id == "start":
 			start_run_requested.emit()
 		elif id == "resume" and state.has_save:
@@ -121,6 +131,10 @@ func select(id: String) -> void:
 	show_panel(message)
 
 func close_panel() -> void:
+	if active == "characters":
+		active = "gatekeeper"
+		show_panel("")
+		return
 	active = ""
 	$Interface/Panel.hide()
 	$Interface/Shade.hide()
