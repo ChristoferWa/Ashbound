@@ -58,6 +58,10 @@ func mount(host) -> void:
 	heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_theme_color_override("font_color", Color("f6cf8a"))
 	bar.add_child(heading)
+	var smith
+	if game.get("field") != null:
+		smith = preload("res://arsenal/blacksmith.gd").new()
+		_button(bar, "Blacksmith", smith.open)
 	_button(bar, "Back to pause", close)
 	var columns := HBoxContainer.new()
 	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -79,6 +83,8 @@ func mount(host) -> void:
 	right.add_child(actions)
 	equip_button = _button(actions, "Equip", _equip)
 	discard_button = _button(actions, "Discard", _discard)
+	if smith:
+		smith.mount(game, self)
 
 
 func _sync_visibility() -> void:
@@ -168,6 +174,8 @@ func _select(item: Item) -> void:
 		if not worn:
 			text += "  (%+.2f)" % differences[key]
 		lines.append(text)
+	if item.slot == Item.Slot.SHIELD:
+		lines.append("Guard cooldown  %.2f s" % game.Arsenal.recovery(item))
 	for key in item.modifiers:
 		lines.append("  %+.2f %s" % [item.modifiers[key], key])
 	for effect in item.affixes:

@@ -6,6 +6,9 @@ const BUFFER := .14
 const Loot = preload("res://items/loot.gd")
 const Equipment = preload("res://items/equipment.gd")
 const Item = preload("res://items/item.gd")
+const Arsenal = preload("res://arsenal/catalog.gd")
+signal progression_changed(snapshot: Dictionary)
+var progression := {}
 var gear := Equipment.new()
 var loot := Loot.new(0)
 var equipped := 0
@@ -18,10 +21,15 @@ var guarding := false
 var queued := false
 var key_guard := false
 
+func set_progression(snapshot: Dictionary) -> void:
+	progression = snapshot.duplicate(true)
+	loot.set_progression(progression)
+	progression_changed.emit(progression.duplicate(true))
+
 func reset_game() -> void:
 	equipped = 0
 	gear = Equipment.new()
-	loot = Loot.new(randi())
+	loot = Loot.new(randi(), progression)
 	gear.equip(Loot.catalog[0].duplicate(true))
 	gear.equip(Loot.catalog[6].duplicate(true))
 	super.reset_game()
@@ -66,6 +74,8 @@ func perform(action: String) -> void:
 		if cooldown <= 0 and not plunging and attack_time <= Weapons.ROLL_WINDOW[equipped]:
 			_clear_actions()
 			super.perform(action)
+			if has_method("relic_dodge"):
+				cooldown = call("relic_dodge",cooldown)
 		return
 	if (dodge_time > 0 and action != "loot") or plunging:
 		return
@@ -85,7 +95,7 @@ func perform(action: String) -> void:
 	elif action == "parry" and attack_time <= 0 and cooldown <= 0 and not guarding:
 		guarding = true
 		parry = .13
-		cooldown = .65
+		cooldown = Arsenal.recovery(gear.current(Item.Slot.SHIELD))
 	elif action == "loot" and not pending_hit:
 		for i in range(drops.size()-1,-1,-1):
 			if absf(drops[i].x-hero.x) < PICKUP_RANGE:
@@ -118,6 +128,10 @@ func hurt_player(amount: int) -> void:
 	if guarding and parry <= 0:
 		var shield := gear.current(Item.Slot.SHIELD)
 		amount = ceili(amount * (1.0 - shield.stat("block") / 100.0)) if shield else amount
+	if parry <= 0 and has_method("relic_damage"):
+		amount = call("relic_damage",amount,guarding)
+		if amount <= 0:
+			return
 	super.hurt_player(amount)
 
 func _simulate(delta: float) -> void:
@@ -168,5 +182,5 @@ func equip_drop(drop: Dictionary) -> void:
 		rarity = item.rarity
 		combo_window = 0
 	else:
-		shield_id = 1 if item.rarity > 0 else 0
+		shield_id = Arsenal.shield_sprite(item)
 	drops.erase(drop)

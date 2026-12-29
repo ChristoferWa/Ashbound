@@ -6,7 +6,7 @@ const SOUNDS := [
 	preload("res://audio/thump.wav"), preload("res://audio/clang.wav"),
 	preload("res://audio/hurt.wav")
 ]
-const PITCH := [0.78, 1.0, 1.34, 0.94, 0.69, 0.88]
+const PITCH := [0.78, 1.0, 1.34, 0.94, 0.69, 0.88, 1.20, .84, .74, 1.12, .80, .62]
 
 var voices: Array[AudioStreamPlayer] = []
 var next := 0

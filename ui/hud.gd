@@ -1,5 +1,6 @@
 extends Node2D
 
+const HudWeapons = preload("res://combat/weapons.gd")
 const Game = preload("res://main.gd")
 const INK := Color("0d0c17")
 const IRON := Color("282336")
@@ -56,10 +57,15 @@ func _draw() -> void:
 	for i in range(1, 10):
 		draw_rect(Rect2(39 + roundf(i * 13.8), 10, 1, 11), INK)
 	_text(Vector2(202, 20), str(game.hp), 13, BONE)
-	_text(Vector2(320, 20),  "ACT %d · 0.6.1" % int(game.get("biome")), 12, GOLD)
+	var biome = game.get("biome")
+	_text(Vector2(320, 20), "ACT %d · 0.7.0" % (biome if biome != null else 1), 12, GOLD)
 	var tint := JADE if game.rarity else BONE
 	_glyph("attack", Vector2(447, 15), tint)
-	_text(Vector2(520, 20), _item(game.weapon, game.rarity), 11, tint)
+	var caption := _item(game.weapon, game.rarity)
+	var pixels := 11
+	while pixels > 8 and game.font.get_string_size(caption, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x > 145:
+		pixels -= 1
+	_text(Vector2(528, 20), caption, pixels, tint)
 	if game.cleared() and not game.won:
 		_panel(Rect2(250, 30, 140, 23), JADE)
 		_text(Vector2(320, 46), "EXIT   >>", 12, JADE)
@@ -74,7 +80,7 @@ func _draw() -> void:
 		_result(game.hp > 0)
 
 func _item(weapon: int, rarity: int) -> String:
-	return ["COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY"][clampi(rarity,0,4)] + "  " + Game.WEAPONS[weapon].to_upper()
+	return ["COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY"][clampi(rarity,0,4)] + "  " + HudWeapons.NAMES[weapon].to_upper()
 
 func _pickup() -> Dictionary:
 	# Match perform("loot") when several drops overlap.
@@ -107,6 +113,6 @@ func _result(victory: bool) -> void:
 	draw_rect(Rect2(0, 0, 640, 360), Color("08061399"))
 	_panel(Rect2(136, 88, 368, 148), edge)
 	_glyph("crown" if victory else "skull", Vector2(320, 116), edge, 4)
-	_text(Vector2(320, 163), "CITADEL CLEARED" if victory else "DEFEATED", 24, edge)
-	_text(Vector2(320, 187), "ROOM %d    •    %s" % [game.room + 1, Game.WEAPONS[game.weapon]], 12, BONE)
+	_text(Vector2(320, 163), "RUN COMPLETE" if victory else "DEFEATED", 24, edge)
+	_text(Vector2(320, 187), "ROOM %d    •    %s" % [game.room + 1, HudWeapons.NAMES[game.weapon]], 12, BONE)
 	_text(Vector2(320, 218), "Tap any control or press R to restart", 12, GOLD)

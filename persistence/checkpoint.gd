@@ -1,0 +1,114 @@
+extends RefCounted
+
+const Items = preload("items.gd")
+const Economy = preload("economy.gd")
+const World = preload("res://world/run.gd")
+const Pack = preload("res://inventory/pack.gd")
+const Ledger = preload("res://statistics/ledger.gd")
+
+
+static func _route(world: World) -> Array:
+	var result := []
+	for node in world.graph:
+		result.append([node.room.room_id, node.next.duplicate()])
+	return result
+
+
+static func capture(host, run_id: String, stats: Dictionary, temporary: Dictionary) -> Dictionary:
+	var world: World = host.campaign
+	var codec := Items.new()
+	var data := {"run_id": run_id, "time": int(Time.get_unix_time_from_system()),
+		"seed": world.run_seed, "history": world.history.duplicate(), "route": _route(world),
+		"current": world.current, "room": world.room().room_id, "biome": world.biome_id(),
+		"hp": host.hp, "stats": stats.duplicate(true), "relics": temporary.duplicate(true),
+		"weapon": codec.encode(host.gear.current(0)), "shield": codec.encode(host.gear.current(1)),
+		"inventory": [], "rng": [host.loot._rng.state, host.loot._affix_rng.state, host.loot._selection.state],
+		"cleared": host.cleared(), "drops": []}
+	for item in host.gear.carried():
+		data.inventory.append(codec.encode(item))
+	for drop in host.drops:
+		data.drops.append({"x": float(drop.x), "item": codec.encode(drop.item)})
+	data.economy = Economy.capture(host.field.run, codec)
+	return data
+
+
+# Build everything off-tree. No live run is touched until all validation succeeds.
+static func prepare(data) -> Dictionary:
+	if not data is Dictionary or not data.get("run_id") is String or data.run_id.is_empty():
+		return {}
+	for key in ["seed", "time", "current", "biome", "hp"]:
+		if not data.get(key) is int:
+			return {}
+	if data.hp <= 0 or data.time < 0 or not data.get("cleared") is bool:
+		return {}
+	for key in ["history", "inventory", "rng", "drops", "route"]:
+		if not data.get(key) is Array:
+			return {}
+	if not Ledger.valid(data.get("stats")) or not data.get("relics") is Dictionary:
+		return {}
+	if data.rng.size() not in [2,3] or not data.rng[0] is int or not data.rng[1] is int:
+		return {}
+	var world := World.new(data.seed)
+	if data.route != _route(world) or data.history.is_empty() or data.history[0] != 0:
+		return {}
+	world.enter()
+	for node in data.history.slice(1):
+		if not node is int or not world.resolve(world.current) or not world.travel(node):
+			return {}
+	if data.current != world.current or data.biome != world.biome_id() or data.get("room") != world.room().room_id:
+		return {}
+	var codec := Items.new()
+	var pack := Pack.new()
+	for slot in 2:
+		var item := codec.decode(data.get(["weapon", "shield"][slot]))
+		if not item or item.slot != slot:
+			return {}
+		pack.equip(item)
+	for row in data.inventory:
+		if not pack.collect(codec.decode(row)):
+			return {}
+	var drops: Array[Dictionary] = []
+	for row in data.drops:
+		if not row is Dictionary or not row.get("x") is float or not is_finite(row.x):
+			return {}
+		var item := codec.decode(row.get("item"))
+		if not item:
+			return {}
+		drops.append({"x": row.x, "item": item, "rarity": item.rarity,
+			"weapon": maxi(0, host_weapon_index(item))})
+	var economy := Economy.restore(data.get("economy"), data.seed, codec)
+	if not economy:
+		return {}
+	return {"pack": pack, "economy": economy, "drops": drops}
+
+
+static func host_weapon_index(item) -> int:
+	for i in Items.Loot.catalog.size() - 1:
+		if Items.Loot.catalog[i].visual_id == item.visual_id:
+			return i
+	return -1
+
+
+static func apply(host, data: Dictionary, prepared: Dictionary) -> void:
+	host.start_run(data.seed)
+	var world: World = host.campaign
+	for node in data.history.slice(1):
+		world.resolve(world.current)
+		world.travel(node)
+	host.load_room()
+	host.field.run = prepared.economy
+	host.gear = prepared.pack
+	host.gear.changed.connect(host._equipped)
+	for slot in 2:
+		host._equipped(slot, host.gear.current(slot))
+	host.hp = data.hp
+	host.drops.assign(prepared.drops)
+	host.loot._rng.state = data.rng[0]
+	host.loot._affix_rng.state = data.rng[1]
+	if data.rng.size() == 3:
+		host.loot._selection.state = data.rng[2]
+	if data.cleared:
+		for i in host.enemies.size():
+			host.enemies[i].hp = 0
+			host.dead[i] = true
+		world.resolve(world.current)

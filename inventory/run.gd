@@ -21,7 +21,7 @@ func reset_game() -> void:
 
 func start_run(run_seed: int) -> void:
 	super.reset_game()
-	loot = Loot.new(run_seed)
+	loot = Loot.new(run_seed, progression)
 	if not has_method("_travel"):
 		biome = 1
 	effects = Effects.new()
@@ -40,7 +40,7 @@ func _equipped(slot: Item.Slot, item: Item) -> void:
 		rarity = item.rarity
 		combo_window = 0
 	else:
-		shield_id = int(item.rarity > 0)
+		shield_id = Arsenal.shield_sprite(item)
 
 
 func spawn_drop(x: float) -> void:
@@ -108,12 +108,16 @@ func hurt_player(amount: int) -> void:
 	super.hurt_player(amount)
 	if perfect and parry == 0:
 		effects.on_parry(self)
+		if has_method("relic_parry"):
+			call("relic_parry")
 
 
 func _simulate(delta: float) -> void:
 	if freeze > 0 or hp <= 0 or won:
 		super._simulate(delta)
 		return
+	if has_method("relic_tick"):
+		call("relic_tick",delta)
 	effects.tick_status_effects(self, delta)
 	# The 0.5 resolver has no hit signal. Sample only possible impact frames,
 	# before secondary damage, so chain lightning cannot trigger itself.
@@ -136,3 +140,5 @@ func _simulate(delta: float) -> void:
 			targets.append(enemies[i])
 	for target in targets:
 		effects.on_hit(self, target, true)
+	if has_method("relic_finish_hits"):
+		call("relic_finish_hits")

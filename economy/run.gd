@@ -4,6 +4,8 @@ const Rewards = preload("res://encounters/rewards.gd")
 const Item = preload("res://items/item.gd")
 const Flask = preload("res://consumables/flask.gd")
 
+var progression := {}
+var relic_service
 var gold := 0
 var materials := {}
 var bag: Array[Item] = []
@@ -42,7 +44,7 @@ func rest(id: String) -> bool:
 
 func stock(id: String, biome: int) -> Array:
 	if not _shops.has(id):
-		_shops[id] = Rewards.stock(_seed, id, clampi(biome, 1, 4))
+		_shops[id] = Rewards.stock(_seed, id, clampi(biome, 1, 4), progression)
 	# Resources need an explicit copy as well as a fresh row dictionary.
 	var rows: Array = _shops[id].duplicate(true)
 	for row in rows:
@@ -91,7 +93,7 @@ func defeat(room: String, id: String, biome: int, point: Vector2, elite := false
 func chest(room: String, id: String, biome: int, point: Vector2, guards: Array = []) -> void:
 	var key := [room, id]
 	if not _chests.has(key):
-		var loot := Rewards.treasure(_seed, str(key), clampi(biome,1,4), not guards.is_empty())
+		var loot := Rewards.treasure(_seed, str(key), clampi(biome,1,4), not guards.is_empty(), progression)
 		_chests[key] = {guards=guards.duplicate(), loot=loot, point=point, opened=false}
 
 func chest_state(room: String, id: String) -> String:
@@ -111,6 +113,8 @@ func open(room: String, id: String, hero: Vector2) -> bool:
 	if hero.distance_to(point) > 48:
 		return false
 	entry.opened = true
+	if relic_service:
+		gold += relic_service.chest_bonus(room+"/"+id)
 	_drop(room, point, "currency", entry.loot.gold)
 	_drop(room, point + Vector2(10,0), "material", entry.loot.ore)
 	if entry.loot.item:
@@ -137,7 +141,10 @@ func collect(room: String, hero: Vector2, id: int, manual := false) -> bool:
 	if drop.is_empty() or drop.room != room or hero.distance_to(drop.point) > 48:
 		return false
 	match drop.kind:
-		"currency": gold += drop.count
+		"currency":
+			gold += drop.count
+			if relic_service:
+				gold += relic_service.gold_bonus("currency",drop.count)
 		"material": materials.ore = materials.get("ore",0) + drop.count
 		"gear":
 			if not manual:

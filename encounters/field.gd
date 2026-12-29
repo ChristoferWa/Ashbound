@@ -19,6 +19,7 @@ var _sites: Array = []
 
 func bind(game: Game, mobile: Mobile, heal_center: Vector2, use_center: Vector2) -> void:
 	_game = game
+	game.progression_changed.connect(_refresh_pool)
 	_mobile = mobile
 	add_child(market)
 	mobile.register_action("heal", "HEAL", Vector2(0.30,0.03), 40)
@@ -26,9 +27,14 @@ func bind(game: Game, mobile: Mobile, heal_center: Vector2, use_center: Vector2)
 	mobile.action_pressed.connect(action)
 	mobile.collect_requested.connect(_collect)
 
+func _refresh_pool(snapshot: Dictionary) -> void:
+	if run:
+		run.progression = snapshot.duplicate(true)
+
 func start(run_seed: int) -> void:
 	market.close()
 	run = Run.new(run_seed)
+	run.progression = _game.progression.duplicate(true)
 	_cursor = 0
 	_room = ""
 	_sites.clear()
@@ -130,8 +136,8 @@ func _physics_process(delta: float) -> void:
 func _draw() -> void:
 	if run == null or _room.is_empty():
 		return
-	var status := "%d gold   %d ore   Bag %d   Flask %d/2" % [
-		run.gold, run.materials.get("ore",0), run.bag.size(), run.flask.charges]
+	var status := "%d gold   %d ore   Bag %d   Flask %d/%d" % [
+		run.gold, run.materials.get("ore",0), run.bag.size(), run.flask.charges, int(run.flask.get("max_charges")) if run.flask is preload("res://progression/run_flask.gd") else 2]
 	if run.flask.cooldown > 0:
 		status += "  %.1fs" % run.flask.cooldown
 	if run.ward:

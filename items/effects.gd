@@ -47,6 +47,8 @@ func on_hit(game, target: Dictionary, direct_drop_handled := false) -> void:
 				continue
 			chain_cooldown = 1
 			other.hp -= 8 if storm else 4
+			if game.has_method("relic_arc"):
+				game.relic_arc(target,other)
 			if other.hp <= 0:
 				on_kill(game, other)
 			if not storm:

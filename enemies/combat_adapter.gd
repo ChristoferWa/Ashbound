@@ -22,7 +22,10 @@ func _simulate(delta: float) -> void:
 	if hp <= 0 or won:
 		return
 	for enemy in enemies:
-		enemy.brain.tick(self, enemy, delta)
+		var step := delta
+		if has_method("relic_enemy_speed"):
+			step *= float(call("relic_enemy_speed",enemy))
+		enemy.brain.tick(self, enemy, step)
 		if hp <= 0:
 			break
 

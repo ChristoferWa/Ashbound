@@ -3,8 +3,8 @@ config_version=5
 [application]
 config/name="Ashbound"
 config/icon="res://assets/ashbound.png"
-config/version="0.6.1"
-run/main_scene="res://main.tscn"
+config/version="0.7.0"
+run/main_scene="res://release/router.tscn"
 config/features=PackedStringArray("4.5", "GL Compatibility")
 
 [display]
