@@ -110,7 +110,7 @@ func _commit(p: Dictionary, run: Dictionary) -> bool:
 	if relics:
 		data.profile.relics = relics.serialize_profile()
 	if not _valid(data):
-		warning.emit("Invalid snapshot. Previous save retained.")
+		warning.emit("Invalid snapshot. Previous save retained." + (" (" + Checkpoint.validation_error + ")" if not Checkpoint.validation_error.is_empty() else ""))
 		return false
 	var saved := store.commit(data)
 	if not store.message.is_empty():

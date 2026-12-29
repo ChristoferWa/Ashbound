@@ -33,51 +33,68 @@ static func capture(host, run_id: String, stats: Dictionary, temporary: Dictiona
 
 
 # Build everything off-tree. No live run is touched until all validation succeeds.
+static var validation_error := ""
+
 static func prepare(data) -> Dictionary:
+	validation_error = ""
 	if not data is Dictionary or not data.get("run_id") is String or data.run_id.is_empty():
+		validation_error = "run identity"
 		return {}
 	for key in ["seed", "time", "current", "biome", "hp"]:
 		if not data.get(key) is int:
+			validation_error = "numeric fields"
 			return {}
 	if data.hp <= 0 or data.time < 0 or not data.get("cleared") is bool:
+		validation_error = "health or cleared flag"
 		return {}
 	for key in ["history", "inventory", "rng", "drops", "route"]:
 		if not data.get(key) is Array:
+			validation_error = "array fields"
 			return {}
 	if not Ledger.valid(data.get("stats")) or not data.get("relics") is Dictionary:
+		validation_error = "statistics or relics"
 		return {}
 	if data.rng.size() not in [2,3] or not data.rng[0] is int or not data.rng[1] is int:
+		validation_error = "random state"
 		return {}
 	var world := World.new(data.seed)
 	if data.route != _route(world) or data.history.is_empty() or data.history[0] != 0:
+		validation_error = "route or history"
 		return {}
 	world.enter()
 	for node in data.history.slice(1):
 		if not node is int or not world.resolve(world.current) or not world.travel(node):
+			validation_error = "route transition"
 			return {}
 	if data.current != world.current or data.biome != world.biome_id() or data.get("room") != world.room().room_id:
+		validation_error = "current room"
 		return {}
 	var codec := Items.new()
 	var pack := Pack.new()
 	for slot in 2:
 		var item := codec.decode(data.get(["weapon", "shield"][slot]))
 		if not item or item.slot != slot:
+			validation_error = "equipped item"
 			return {}
 		pack.equip(item)
 	for row in data.inventory:
 		if not pack.collect(codec.decode(row)):
+			validation_error = "inventory item"
 			return {}
 	var drops: Array[Dictionary] = []
 	for row in data.drops:
 		if not row is Dictionary or not row.get("x") is float or not is_finite(row.x):
+			validation_error = "drop position"
 			return {}
 		var item := codec.decode(row.get("item"))
 		if not item:
+			validation_error = "drop item"
 			return {}
 		drops.append({"x": row.x, "item": item, "rarity": item.rarity,
 			"weapon": maxi(0, host_weapon_index(item))})
 	var economy := Economy.restore(data.get("economy"), data.seed, codec)
 	if not economy:
+		validation_error = "economy: " + Economy.validation_error
 		return {}
 	return {"pack": pack, "economy": economy, "drops": drops}
 
