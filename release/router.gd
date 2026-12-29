@@ -26,7 +26,7 @@ func show_refuge() -> void:
 	if is_instance_valid(current):
 		remove_child(current)
 		current.queue_free()
-	current = preload("res://hub/refuge.tscn").instantiate()
+	current = load("res://hub/refuge.tscn").instantiate()
 	current.service = adapter
 	current.start_run_requested.connect(_request_new)
 	current.resume_run_requested.connect(_request_resume)
@@ -47,7 +47,7 @@ func _request_resume() -> void:
 func _open_campaign(resume_run: bool) -> void:
 	remove_child(current)
 	current.queue_free()
-	current = preload("res://persistence/campaign.tscn").instantiate()
+	current = load("res://persistence/campaign.tscn").instantiate()
 	current.external_save = saves
 	current.progression_service = account
 	current.relic_service = relics
