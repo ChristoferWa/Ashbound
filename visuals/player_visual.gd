@@ -125,6 +125,11 @@ func sync_from_game(game: Node) -> void:
 			state = &"jump" if game.velocity.y < 0 else &"fall"
 		elif absf(game.velocity.x) > 5:
 			state = &"run"
+	if state == &"attack" and game.weapon >= 6:
+		progress = preload("res://arsenal/art.gd").phase(game, progress)
 	var blocked: bool = game.freeze > 0 and is_equal_approx(game.invulnerable, 0.35)
-	var shield: int = int(game.get("shield_id")) if game.parry > 0 or blocked or game.get("guarding") else -1
+	var shield: int = game.shield_id if "shield_id" in game else -1
+	var raised: bool = game.parry > 0 or blocked or game.get("guarding") == true
+	if not raised and (shield < 2 or state not in [&"idle", &"run"]):
+		shield = -1
 	present(feet, game.facing, state, progress, game.weapon, shield)

@@ -21,7 +21,7 @@ func reset_game() -> void:
 
 func start_run(run_seed: int) -> void:
 	super.reset_game()
-	loot = Loot.new(run_seed)
+	loot = Loot.new(run_seed, progression)
 	if not has_method("_travel"):
 		biome = 1
 	effects = Effects.new()
@@ -40,7 +40,7 @@ func _equipped(slot: Item.Slot, item: Item) -> void:
 		rarity = item.rarity
 		combo_window = 0
 	else:
-		shield_id = int(item.rarity > 0)
+		shield_id = Arsenal.shield_sprite(item)
 
 
 func spawn_drop(x: float) -> void:

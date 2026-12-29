@@ -19,6 +19,7 @@ var _sites: Array = []
 
 func bind(game: Game, mobile: Mobile, heal_center: Vector2, use_center: Vector2) -> void:
 	_game = game
+	game.progression_changed.connect(_refresh_pool)
 	_mobile = mobile
 	add_child(market)
 	mobile.register_action("heal", "HEAL", Vector2(0.30,0.03), 40)
@@ -26,9 +27,14 @@ func bind(game: Game, mobile: Mobile, heal_center: Vector2, use_center: Vector2)
 	mobile.action_pressed.connect(action)
 	mobile.collect_requested.connect(_collect)
 
+func _refresh_pool(snapshot: Dictionary) -> void:
+	if run:
+		run.progression = snapshot.duplicate(true)
+
 func start(run_seed: int) -> void:
 	market.close()
 	run = Run.new(run_seed)
+	run.progression = _game.progression.duplicate(true)
 	_cursor = 0
 	_room = ""
 	_sites.clear()

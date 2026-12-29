@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Arsenal = preload("res://arsenal/catalog.gd")
 const Item = preload("res://items/item.gd")
 static var catalog: Array[Item] = [
 	load("res://items/greatsword.tres"), load("res://items/longsword.tres"), load("res://items/daggers.tres"),
@@ -17,9 +18,18 @@ var _affix_rng := RandomNumberGenerator.new()
 var _rng := RandomNumberGenerator.new()
 
 
-func _init(run_seed: int) -> void:
+var _pool: Array[Item]
+var _selection := RandomNumberGenerator.new()
+
+func _init(run_seed: int, snapshot: Dictionary = {}) -> void:
+	set_progression(snapshot)
+	_selection.seed = run_seed ^ 0x7A1
 	_rng.seed = run_seed
 	_affix_rng.seed = run_seed ^ 0xACED
+
+
+func set_progression(snapshot: Dictionary) -> void:
+	_pool = Arsenal.extend(catalog, snapshot)
 
 
 static func tier_for(biome: int, ticket: int) -> Item.Tier:
@@ -32,6 +42,11 @@ static func tier_for(biome: int, ticket: int) -> Item.Tier:
 
 func roll(biome: int) -> Item:
 	var base: Item = catalog[_rng.randi_range(0, catalog.size() - 1)]
+	# Keep consuming the original selection ticket so discoveries cannot
+	# change the seed's rarity, style or affix sequence.
+	var index := _selection.randi_range(0, _pool.size() - 1)
+	if _pool.size() > catalog.size():
+		base = _pool[index]
 	var tier := tier_for(biome, _rng.randi_range(0, 9999))
 	return make_item(base, tier, _rng.randi_range(0, 1) == 1, _affix_rng.randi())
 
