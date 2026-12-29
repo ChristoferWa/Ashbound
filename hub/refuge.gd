@@ -1,0 +1,130 @@
+extends "res://main.gd"
+
+signal start_run_requested
+signal resume_run_requested
+signal npc_interaction_requested(npc_id: String)
+
+const IDS := ["blacksmith", "alchemist", "relic_keeper", "archivist", "gatekeeper"]
+const HINTS := ["Weapons & shields", "Healing flask", "Passive relics", "Discoveries & records", "Begin or continue"]
+const Hall = preload("res://hub/hall.gd")
+var service
+var active := ""
+var state: Dictionary
+var guarding := false
+
+func _ready() -> void:
+	if service == null:
+		service = preload("res://hub/preview_service.gd").new()
+	hero = Vector2(Hall.STATIONS[0] + 47, GROUND)
+	facing = -1
+	$Mobile.register_action("interact", "USE", Vector2(0.50, 0.91), 64)
+	$Mobile.register_action("heal", "HEAL", Vector2(0.30, 0.03), 40)
+	$Interface/Panel.dismiss.connect(close_panel)
+	$Interface/Panel.chosen.connect(select)
+	get_viewport().size_changed.connect(reflow)
+	refresh()
+	reflow()
+	player_visual.sync_from_game(self)
+
+func reflow() -> void:
+	var safe: Rect2 = $Mobile.safe
+	$Interface/Title.position = safe.position + Vector2(14, 8)
+	$Interface/Notice.position = safe.position + Vector2(14, 32)
+	$Interface/Panel.fit(safe)
+
+func refresh() -> void:
+	state = service.snapshot()
+	$Hall.decorate(state.decor)
+	$Interface/Notice.text = "PREVIEW   ·   Changes are temporary" if state.preview else state.balance
+
+# The base simulation supplies locomotion, gravity, dodge and camera follow.
+# Never enter its legacy clear/exit branch or accept combat commands.
+func cleared() -> bool:
+	return false
+
+func hurt_player(_amount: int) -> void:
+	pass
+
+func perform(action: String) -> void:
+	if active == "" and action in ["jump", "dodge"]:
+		super.perform(action)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.physical_keycode:
+			KEY_SPACE: perform("jump")
+			KEY_K: perform("dodge")
+			KEY_E: talk()
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if active != "" and event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		close_panel()
+
+func _physics_process(delta: float) -> void:
+	if active != "":
+		return
+	super._physics_process(delta)
+	$Hall.position.x = -roundf(camera_x)
+	$Sky.position.x = -roundf(camera_x * 0.22)
+	var id := nearby_npc()
+	var prompt := $Interface/Prompt
+	prompt.visible = id != ""
+	if id != "":
+		var index := IDS.find(id)
+		prompt.text = id.capitalize() if OS.has_feature("mobile") else "%s   ·   E" % id.capitalize()
+		prompt.position = Vector2(Hall.STATIONS[index] - roundf(camera_x) - 78, 176)
+
+func nearby_npc() -> String:
+	for i in IDS.size():
+		if hero.distance_to(Vector2(Hall.STATIONS[i], GROUND)) <= 67:
+			return IDS[i]
+	return ""
+
+func talk() -> void:
+	if active != "" or nearby_npc() == "":
+		return
+	active = nearby_npc()
+	velocity.x = 0
+	$Mobile.clear_input()
+	$Mobile.hide()
+	$Mobile.set_process_input(false)
+	$Interface/Prompt.hide()
+	$Interface/Title.hide()
+	$Interface/Notice.hide()
+	$Interface/Shade.show()
+	npc_interaction_requested.emit(active)
+	refresh()
+	show_panel("")
+
+func show_panel(message: String) -> void:
+	var rows: Array = state.get(active, [])
+	if active == "gatekeeper":
+		rows = [{"id":"start", "title":"Begin a new run", "detail":"Depart", "enabled":true}]
+		if state.has_save:
+			rows.append({"id":"resume", "title":"Continue saved run", "detail":"Resume", "enabled":true})
+	$Interface/Panel.present(active.capitalize(), HINTS[IDS.find(active)], rows, state, message)
+
+func select(id: String) -> void:
+	if active == "":
+		return
+	if active == "gatekeeper":
+		if id == "start":
+			start_run_requested.emit()
+		elif id == "resume" and state.has_save:
+			resume_run_requested.emit()
+		if state.preview:
+			show_panel("Preview only   ·   No campaign attached")
+		return
+	var message: String = service.perform(active, id)
+	refresh()
+	show_panel(message)
+
+func close_panel() -> void:
+	active = ""
+	$Interface/Panel.hide()
+	$Interface/Shade.hide()
+	$Interface/Title.show()
+	$Interface/Notice.show()
+	$Mobile.show()
+	$Mobile.set_process_input(true)
