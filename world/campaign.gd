@@ -5,9 +5,9 @@ const Registry = preload("res://enemies/expansion/registry.gd")
 const MonsterArt = preload("res://visuals/monster_pack.gd")
 const Trap = preload("res://hazards/trap.gd")
 const EnvironmentArt = preload("res://environment/biome.gd")
-const Field = preload("res://encounters/field.gd")
+
 var campaign: World
-var field := Field.new()
+var field = load("res://encounters/field.gd").new()
 var traps: Array[Trap] = []
 var map_layer := CanvasLayer.new()
 var route_map = preload("res://world/run_map.tscn").instantiate()
@@ -35,7 +35,7 @@ func start_run(run_seed: int) -> void:
 
 func load_room() -> void:
 	_clear_actions()
-	var data := campaign.room()
+	var data: Dictionary = campaign.room()
 	biome = data.biome_id
 	room = campaign.history.size()-1
 	hero = data.spawn_points.player

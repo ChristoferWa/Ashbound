@@ -4,20 +4,20 @@ const Run = preload("res://economy/run.gd")
 const Item = preload("res://items/item.gd")
 const Mobile = preload("res://controls/mobile.gd")
 const Market = preload("res://economy/merchant_ui.gd")
-const Game = preload("res://combat/game.gd")
+
 const COLORS := {"currency":"ffce63", "material":"76dbca", "gear":"da93ff"}
 
 var run: Run
 var maximum := 100
 var market := Market.new()
-var _game: Game
+var _game
 var _mobile: Mobile
 var _cursor := 0
 var _room: String
 var _biome: int
 var _sites: Array = []
 
-func bind(game: Game, mobile: Mobile, heal_center: Vector2, use_center: Vector2) -> void:
+func bind(game, mobile: Mobile, heal_center: Vector2, use_center: Vector2) -> void:
 	_game = game
 	game.progression_changed.connect(_refresh_pool)
 	_mobile = mobile
@@ -66,7 +66,7 @@ func _busy() -> bool:
 	return _game.attack_time > 0 or _game.dodge_time > 0 or _game.freeze > 0 or _game.guarding
 
 func _interact() -> void:
-	var hero := _game.hero
+	var hero: Vector2 = _game.hero
 	var nearby := run.nearby(_room, hero)
 	if not nearby.is_empty():
 		for id in nearby:
@@ -93,7 +93,7 @@ func _interact() -> void:
 		var item := run.bag[_cursor]
 		_cursor += 1
 		var slot := "weapon" if item.slot == Item.Slot.WEAPON else "shield"
-		var current := _game.gear.current(item.slot)
+		var current: Item = _game.gear.current(item.slot)
 		_mobile.compare(slot, _summary(current), _summary(item), _equip.bind(item))
 
 func _summary(item: Item) -> String:
