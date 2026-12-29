@@ -145,7 +145,7 @@ func collect(room: String, hero: Vector2, id: int, manual := false) -> bool:
 			gold += drop.count
 			if relic_service:
 				gold += relic_service.gold_bonus("currency",drop.count)
-		"material": materials.ore = materials.get("ore",0) + drop.count
+		"material": materials["ore"] = materials.get("ore", 0) + drop.count
 		"gear":
 			if not manual:
 				return false

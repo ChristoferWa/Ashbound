@@ -31,6 +31,23 @@ func run() -> void:
 		push_error("Cleared-room checkpoint failed: " + str(game.archive.notice))
 		quit(1)
 		return
+	var wallet = game.field.run
+	var room_id: String = game.campaign.room().room_id
+	wallet._drop(room_id, game.hero, "material", 2)
+	if not wallet.collect(room_id, game.hero, wallet._serial):
+		push_error("Material collection failed")
+		quit(1)
+		return
+	# Exercise the legacy StringName key as well as the actual collection path.
+	var ore: int = wallet.materials.get("ore", 0)
+	wallet.materials.erase("ore")
+	wallet.materials[&"ore"] = ore
+	generation = router.saves.store.generation
+	game._check_transaction()
+	if paused or router.saves.store.generation <= generation or router.saves.checkpoint.economy.materials.get("ore", 0) != ore:
+		push_error("Material checkpoint failed: " + str(game.archive.notice))
+		quit(1)
+		return
 	var routes: Array = game.campaign.routes()
 	if routes.is_empty():
 		push_error("No route after room clear")
@@ -49,7 +66,7 @@ func run() -> void:
 	resumed_hub.select("resume")
 	await process_frame
 	await process_frame
-	if router.current == resumed_hub or not router.current.get("playing") or paused:
+	if router.current == resumed_hub or not router.current.get("playing") or paused or router.current.field.run.materials.get("ore", 0) != ore:
 		push_error("Checkpoint resume failed")
 		quit(1)
 		return

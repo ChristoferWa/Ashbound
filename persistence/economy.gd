@@ -55,11 +55,12 @@ static func restore(source, seed_value: int, codec) -> Run:
 		return null
 	var run := Run.new(seed_value)
 	run.gold = data.gold
-	run.materials = data.materials
-	for id in run.materials:
-		if not id is String or not run.materials[id] is int or run.materials[id] < 0:
-			validation_error = "if not id is String or not run.materials[id] is int or run.materials[id] < 0:"
+	for id in data.materials:
+		var amount = data.materials[id]
+		if not (id is String or id is StringName) or not amount is int or amount < 0:
+			validation_error = "Invalid material %s (key type %s, amount type %s)" % [str(id), type_string(typeof(id)), type_string(typeof(amount))]
 			return null
+		run.materials[String(id)] = amount
 	run.ward = data.ward
 	run._serial = data.serial
 	run.transition_amount = data.transition
