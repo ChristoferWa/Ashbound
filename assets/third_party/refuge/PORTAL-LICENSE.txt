@@ -1,0 +1,4 @@
+Magic portal by Pixor / Frakassets, CC0 1.0.
+Source: https://pixor.art/library/crystals/portal/
+Sprite sheet: https://pixor.art/library/files/portal/portal-selout-96.png
+96 x 96 cells, 12 frames per row, eight directions. Original unmodified PNG.
