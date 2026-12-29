@@ -1,0 +1,35 @@
+name: Import refuge portal
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/import-refuge.yml'
+permissions:
+  contents: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify CC0 portal sprite sheet
+        run: |
+          set -eu
+          mkdir -p assets/third_party/refuge
+          curl --fail --location --retry 3 'https://pixor.art/library/files/portal/portal-selout-96.png' -o /tmp/refuge-portal.png
+          python3 -c 'import struct; b=open("/tmp/refuge-portal.png","rb").read(); assert b[:8]==bytes.fromhex("89504e470d0a1a0a"); assert struct.unpack(">II",b[16:24])==(1152,768)'
+          cp /tmp/refuge-portal.png assets/third_party/refuge/portal.png
+          printf '%s\n' 'Magic portal by Pixor / Frakassets, CC0 1.0.' 'Source: https://pixor.art/library/crystals/portal/' 'Sprite sheet: https://pixor.art/library/files/portal/portal-selout-96.png' '96 x 96 cells, 12 frames per row, eight directions. Original unmodified PNG.' > assets/third_party/refuge/PORTAL-LICENSE.txt
+      - name: Commit imported asset
+        run: |
+          git add assets/third_party/refuge/portal.png assets/third_party/refuge/PORTAL-LICENSE.txt
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Import Pixor CC0 animated portal"
+            git push origin HEAD:main
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Refuge-Portal
+          path: assets/third_party/refuge/portal.png
