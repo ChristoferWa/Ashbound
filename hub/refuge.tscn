@@ -1,4 +1,4 @@
-[gd_scene load_steps=9 format=3]
+[gd_scene load_steps=15 format=3]
 
 [ext_resource type="Script" path="res://hub/refuge.gd" id="1"]
 [ext_resource type="PackedScene" path="res://visuals/player_visual.tscn" id="2"]
@@ -8,6 +8,12 @@
 [ext_resource type="Script" path="res://hub/hall.gd" id="6"]
 [ext_resource type="Script" path="res://hub/life.gd" id="7"]
 [ext_resource type="Script" path="res://hub/panel.gd" id="8"]
+[ext_resource type="PackedScene" path="res://hub/npcs/blacksmith.tscn" id="9"]
+[ext_resource type="PackedScene" path="res://hub/npcs/alchemist.tscn" id="10"]
+[ext_resource type="PackedScene" path="res://hub/npcs/relic_keeper.tscn" id="11"]
+[ext_resource type="PackedScene" path="res://hub/npcs/archivist.tscn" id="12"]
+[ext_resource type="PackedScene" path="res://hub/npcs/gatekeeper.tscn" id="13"]
+[ext_resource type="PackedScene" path="res://hub/portal/gateway.tscn" id="14"]
 
 [node name="Refuge" type="Node2D"]
 script = ExtResource("1")
@@ -20,6 +26,24 @@ script = ExtResource("6")
 
 [node name="Life" type="Node2D" parent="Hall"]
 script = ExtResource("7")
+
+[node name="Gateway" parent="Hall" instance=ExtResource("14")]
+position = Vector2(1037, 300)
+
+[node name="blacksmith" parent="Hall" instance=ExtResource("9")]
+position = Vector2(151, 300)
+
+[node name="alchemist" parent="Hall" instance=ExtResource("10")]
+position = Vector2(349, 300)
+
+[node name="relic_keeper" parent="Hall" instance=ExtResource("11")]
+position = Vector2(559, 300)
+
+[node name="archivist" parent="Hall" instance=ExtResource("12")]
+position = Vector2(769, 300)
+
+[node name="gatekeeper" parent="Hall" instance=ExtResource("13")]
+position = Vector2(979, 300)
 
 [node name="PlayerVisual" parent="." instance=ExtResource("2")]
 
@@ -98,3 +122,7 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 13
 theme_override_colors/font_color = Color(0.8,0.71,0.85,1)
 horizontal_alignment = 1
+
+[connection signal="npc_interaction_requested" from="." to="Hall/Gateway" method="on_conversation"]
+[connection signal="start_run_requested" from="." to="Hall/Gateway" method="ignite"]
+[connection signal="resume_run_requested" from="." to="Hall/Gateway" method="ignite"]

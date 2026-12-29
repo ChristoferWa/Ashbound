@@ -1,6 +1,19 @@
-# The Ashen Refuge · 0.7.0
+# The Ashen Refuge · 0.7.1 Sanctuary Visual Update
+
+Each resident has an original 8-frame pixel-art strip (40×48 per pose) and
+an AnimatedSprite2D scene under `hub/npcs/`. Keep the feet aligned with
+Hall.STATIONS at y=300. The scene instances follow Hall's existing camera
+transform. All conversation distances and actions still live in refuge.gd.
+
+The gateway uses the first 12 front-facing 96×96 frames of the unmodified
+[Pixor CC0 sheet](../assets/third_party/sanctuary/README.md). Trails and
+runes are drawn over it at 24 Hz. Talking to the Gatekeeper starts a flare.
+Start and resume requests retrigger it without holding the scene open.
+The router may replace the scene before another frame is displayed.
 
 Open **hub/refuge.tscn** with F6 in Godot 4.5.1. Walk right from the forge to the gate. Use the existing joystick, jump and dodge, or A/D, arrows, Space and K. The existing Interact slot reads **TALK** within 67 pixels of a resident. Press E on desktop. Close a conversation with Close or Escape. Scroll long records vertically. The gear opens the campaign layout editor. Combat slots remain editable there and are hidden during hub play.
+
+Reference captures from 0.7.0 follow.
 
 ![Forge and sanctuary](../assets/hub/forge.png)
 ![Gatekeeper and portal](../assets/hub/gate.png)
@@ -9,7 +22,7 @@ Open **hub/refuge.tscn** with F6 in Godot 4.5.1. Walk right from the forge to th
 
 ## Release owner
 
-Keep the hub and campaign as mutually exclusive scenes. In the release scene router, show the hub at boot, after resolving death and after recording a completed run. Clear stale tree pause and finish any progression writes before mounting it. Remove the old scene and its input handlers first. The current project still boots the campaign.
+Keep the hub and campaign as mutually exclusive scenes. In the release scene router, show the hub at boot, after resolving death and after recording a completed run. Clear stale tree pause and finish any progression writes before mounting it. Remove the old scene and its input handlers first. The release router mounts the refuge at boot.
 
 Example for a router Node with a long-lived adapter and existing run callbacks:
 

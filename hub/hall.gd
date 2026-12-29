@@ -45,9 +45,8 @@ func _draw() -> void:
 			1: apothecary(x)
 			2: shrine(x)
 			3: archive(x)
-			4: gate(x+112)
 		glow(x, 245, 100, COLORS[i], 0.32)
-		for dx in [-55, 85]:
+		for dx in ([-55] if i == 4 else [-55, 85]):
 			stand(x+dx)
 	masonry(0, 300, 41, 1, 28, 12)
 	masonry(-19, 312, 28, 3, 42, 18)
@@ -213,15 +212,3 @@ func archive(x: int) -> void:
 			block(left,y-h+3,5,2,BRASS)
 			block(left,y-3,5,1,GOLD)
 	table(x,273)
-
-func gate(x: int) -> void:
-	for i in range(-51,52):
-		var y := 134 + int(67*pow(absf(i)/51,2))
-		block(x+i,y,1,300-y,INK)
-		block(x+i,y+4,1,8,BRASS)
-		block(x+i,y+14,1,4,Color("8777c6"))
-	for dx in [-56,40]:
-		masonry(x+dx,193,1,6,16,18)
-	diamond(x,136,14,GOLD)
-	diamond(x,136,10,INK)
-	diamond(x,136,6,TEAL)

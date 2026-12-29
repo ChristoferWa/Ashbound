@@ -40,6 +40,16 @@ func exercise() -> void:
 	game.npc_interaction_requested.connect(func(id): events.append(id))
 	root.add_child(game)
 	await process_frame
+	for i in game.IDS.size():
+		var resident := game.get_node("Hall/" + game.IDS[i]) as AnimatedSprite2D
+		check(resident != null and resident.is_playing(), "animated resident " + game.IDS[i])
+		if resident:
+			check(resident.position == Vector2(game.Hall.STATIONS[i], 300), "station alignment")
+			check(resident.sprite_frames.get_frame_count(&"default") == 8, "eight idle poses")
+	var gateway = game.get_node("Hall/Gateway")
+	var arch := gateway.get_node("Arch") as Sprite2D
+	check(arch.texture.get_size() == Vector2(1152, 768), "Pixor sheet dimensions")
+	check(arch.hframes == 12 and arch.vframes == 8, "gateway grid")
 	var mobile = game.get_node("Mobile")
 	var panel = game.get_node("Interface/Panel")
 	var list = panel.get_node("Body/Scroll/List")
@@ -115,7 +125,9 @@ func exercise() -> void:
 				check(safe.encloses(panel.get_global_rect()), "inset panel")
 			4:
 				check(list.get_child_count() == 2, "continue available")
+				gateway.flare = 0.0
 				game.select("start")
+				check(gateway.flare > 0.0, "departure flare")
 				game.select("resume")
 		game.close_panel()
 	check(events == ["blacksmith","alchemist","relic_keeper","archivist","gatekeeper","start","resume"], "signals")
