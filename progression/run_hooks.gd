@@ -23,9 +23,9 @@ func _resolved() -> void:
 	var room := _world.room()
 	match room.encounter_type:
 		"boss":
-			_account.on_boss_killed(_run_id, room.biome_id)
-			_account.on_biome_cleared(_run_id, room.biome_id)
+			_account.on_boss_killed(_run_id, _world.progression_depth())
+			_account.on_biome_cleared(_run_id, _world.progression_depth())
 		"elite":
-			_account.on_elite_killed(_run_id, room.biome_id)
+			_account.on_elite_killed(_run_id, _world.progression_depth())
 	if _world.finished:
 		_account.on_run_completed(_run_id)

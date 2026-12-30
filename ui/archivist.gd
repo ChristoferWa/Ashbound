@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 const Ledger = preload("res://statistics/ledger.gd")
+const Rooms = preload("res://rooms/catalog.gd")
 const Registry = preload("res://enemies/expansion/registry.gd")
 signal continue_run
 signal new_run
@@ -94,7 +95,7 @@ func home() -> void:
 	if service.has_checkpoint():
 		var entry: Dictionary = service.checkpoint
 		var date := Time.get_datetime_string_from_unix_time(entry.time, true)
-		_text(rows, "Biome %d  ·  %s  ·  %s UTC" % [entry.biome, Registry.BIOMES[entry.biome].name, date])
+		_text(rows, "Biome %d  ·  %s  ·  %s UTC" % [entry.biome, Rooms.NAMES[entry.biome - 1], date])
 		_text(rows, "Continue restarts unfinished fights from room entry. Health, loot and spending since entry rewind together. Cleared rooms keep their saved transactions.")
 		var actions := HBoxContainer.new()
 		rows.add_child(actions)

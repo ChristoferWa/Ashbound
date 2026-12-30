@@ -6,6 +6,17 @@ const MonsterArt = preload("res://visuals/monster_pack.gd")
 const Trap = preload("res://hazards/trap.gd")
 const EnvironmentArt = preload("res://environment/biome.gd")
 
+# First four rows preserve 0.8.0. Additional rows use existing assets until
+# the corresponding content registries ship. Columns are guard, archer,
+# stalker and boss, independent of reward depth.
+const ROSTERS := [
+	[0,1,2,3], [4,5,4,6], [7,8,7,9], [10,11,10,12],
+	[0,1,4,6], [7,8,2,9], [10,1,7,12], [10,11,8,3],
+]
+const ART_FALLBACK := [0,1,2,3,3,1,0,2]
+const TRAP_FALLBACK := ["spikes","toxic_pool","falling_debris","timed_blades",
+	"falling_debris","toxic_pool","timed_blades","spikes"]
+
 var campaign: World
 var field = load("res://encounters/field.gd").new()
 var traps: Array[Trap] = []
@@ -25,7 +36,14 @@ func _ready() -> void:
 	super._ready()
 
 func start_run(run_seed: int) -> void:
-	campaign = World.new(run_seed)
+	start_world(World.new(run_seed))
+
+func reward_depth() -> int:
+	return campaign.progression_depth()
+
+func start_world(world: World) -> void:
+	campaign = world
+	var run_seed := world.run_seed
 	field.start(run_seed)
 	route_map.hide()
 	super.start_run(run_seed)
@@ -55,8 +73,13 @@ func load_room() -> void:
 	dead.clear()
 	for unit in data.enemies:
 		var id: int = {"hollow_guard":0,"ash_archer":1,"ash_stalker":2,"executioner":3}[unit.archetype]
-		if biome > 1:
-			id = [4,7,10][biome-2] + (2 if unit.rank == "boss" else int(id == 1))
+		id = ROSTERS[biome - 1][id]
+		if Registry.BIOMES.has(biome) and biome > 4:
+			var roster: Dictionary = Registry.BIOMES[biome]
+			if unit.rank == "boss":
+				id = roster.boss
+			elif roster.has("archetypes"):
+				id = roster.archetypes.get(unit.archetype, id)
 		if data.encounter_type == "boss" and unit.rank != "boss":
 			continue
 		Registry.spawn(self, unit.position.x, id, unit.rank == "elite")
@@ -69,19 +92,25 @@ func load_room() -> void:
 				visuals[visuals.size()-1] = sprite
 	for hazard in data.hazards:
 		if data.encounter_type != "boss":
-			traps.append(Trap.new(["spikes","toxic_pool","falling_debris","timed_blades"][biome-1],hazard.bounds.get_center().x,1.5))
+			var kind: String = TRAP_FALLBACK[biome - 1]
+			if campaign.world_version == World.EXPANDED and Trap.DEFINITIONS.has(hazard.type):
+				kind = hazard.type
+			traps.append(Trap.new(kind,hazard.bounds.get_center().x,1.5))
 	if is_instance_valid(art):
 		art.free()
 	art = EnvironmentArt.new()
 	art.z_index = -1
-	art.configure(biome-1,data.width,data.ground_y,platforms,camera_x)
+	var art_id: int = biome - 1 if biome <= EnvironmentArt.NAMES.size() else ART_FALLBACK[biome - 1]
+	art.configure(art_id,data.width,data.ground_y,platforms,camera_x)
 	add_child(art)
 	var sites := []
 	if data.encounter_type in ["treasure","merchant"]:
 		sites.append({id="supply",kind="chest" if data.encounter_type == "treasure" else "merchant",point=data.spawn_points.interaction})
 		if data.encounter_type == "merchant":
 			sites.append({id="rest",kind="rest",point=Vector2(350,GROUND)})
-	field.enter(data.room_id,biome,sites)
+	elif data.encounter_type == "rest":
+		sites.append({id="rest",kind="rest",point=data.spawn_points.interaction})
+	field.enter(data.room_id,reward_depth(),sites)
 
 func _travel(destination: int) -> void:
 	if campaign.travel(destination):

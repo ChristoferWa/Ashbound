@@ -89,7 +89,7 @@ scene to the tree. The standalone service exposes the same ports as
   `restore_run(data: Dictionary) -> bool` for charges and temporary state.
   Optional `begin_run(seed)` resets them. Restore replaces state and must
   be idempotent. Return false to keep gameplay paused on restore failure.
-- Set `boss_reward_for(room_id, biome)` and `reward_for(outcome, stats)`
+- Set `boss_reward_for(room_id, progression_depth)` and `reward_for(outcome, stats)`
   to pure callables returning nonnegative integer shards. Default is zero.
   Settlement awards exclude boss payouts already claimed by room ID.
   The service owns the shard balance. Do not separately credit it.

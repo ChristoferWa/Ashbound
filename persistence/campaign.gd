@@ -215,14 +215,14 @@ func _simulate(delta: float) -> void:
 	if hp > 0 and cleared() and not saves.checkpoint.cleared and external_save:
 		var kind: String = campaign.room().encounter_type
 		if kind == "boss":
-			progression_service.on_boss_killed(saves.checkpoint.run_id,biome)
-			progression_service.on_biome_cleared(saves.checkpoint.run_id,biome)
+			progression_service.on_boss_killed(saves.checkpoint.run_id,reward_depth())
+			progression_service.on_biome_cleared(saves.checkpoint.run_id,reward_depth())
 		elif kind == "elite":
-			progression_service.on_elite_killed(saves.checkpoint.run_id,biome)
+			progression_service.on_elite_killed(saves.checkpoint.run_id,reward_depth())
 	if hp > 0 and cleared() and not saves.checkpoint.cleared and boss_reward_for.is_valid():
 		var room_data := campaign.room()
 		if room_data.encounter_type == "boss":
-			var amount: int = boss_reward_for.call(room_data.room_id, biome)
+			var amount: int = boss_reward_for.call(room_data.room_id, reward_depth())
 			saves.claim_reward(saves.checkpoint.run_id, "boss/" + room_data.room_id, amount)
 	if hp <= 0 or won:
 		var result := "victory" if won else "death"
