@@ -44,8 +44,12 @@ func _equipped(slot: Item.Slot, item: Item) -> void:
 		shield_id = Arsenal.shield_sprite(item)
 
 
+func reward_depth() -> int:
+	return biome
+
+
 func spawn_drop(x: float) -> void:
-	var item := loot.roll(biome)
+	var item := loot.roll(reward_depth())
 	drops.append({"x": x, "weapon": maxi(0, Weapons.NAMES.find(item.title)),
 		"rarity": item.rarity, "item": item})
 
