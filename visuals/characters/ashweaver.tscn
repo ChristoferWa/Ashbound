@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://visuals/characters/controller.tscn" id="1"]
+
+[node name="PlayerVisual" instance=ExtResource("1")]
+character_id = "ashweaver"
