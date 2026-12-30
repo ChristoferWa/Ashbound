@@ -5,7 +5,7 @@ const World = preload("res://world/run.gd")
 const Registry = preload("res://enemies/expansion/registry.gd")
 const MonsterArt = preload("res://visuals/monster_pack.gd")
 const Trap = preload("res://hazards/trap.gd")
-const EnvironmentArt = preload("res://environment/biome.gd")
+const EnvironmentArt = preload("res://visuals/biomes/environment.gd")
 
 # First four rows preserve 0.8.0. Additional rows use existing assets until
 # the corresponding content registries ship. Columns are guard, archer,
@@ -53,11 +53,6 @@ func start_world(world: World) -> void:
 	campaign.completed.connect(func(): won = true)
 	campaign.enter()
 
-func reward_depth() -> int:
-	if not enemies.is_empty() and Encounters.TABLE.has(enemies[0].kind):
-		return enemies[0].depth
-	return super.reward_depth()
-
 func load_room() -> void:
 	_clear_actions()
 	var data: Dictionary = campaign.room()
@@ -85,10 +80,15 @@ func load_room() -> void:
 		# The encounter owns its entire floor and the original slot zero.
 		data.enemies = []
 		data.hazards = []
+	if biome > 4 and encounter == -1 and not data.enemies.is_empty():
+		var sockets: Array = []
+		for unit in data.enemies:
+			sockets.append({"position":unit.position, "surface":"floor" if unit.position.y >= GROUND else "ledge"})
+		data.enemies = Registry.Expansion.encounter(biome, sockets, data.get("room_seed", data.room_id.hash()), reward_depth(), data.encounter_type == "elite")
 	for unit in data.enemies:
 		var expansion_kind: int = unit.get("kind", Registry.EnemyKinds.SPECIES.find(unit.get("archetype", "")))
 		if Registry.EnemyKinds.ordinary(expansion_kind):
-			Registry.Expansion.spawn_unit(self, unit, room)
+			Registry.Expansion.spawn_unit(self, unit, reward_depth())
 			continue
 		var id: int = {"hollow_guard":0,"ash_archer":1,"ash_stalker":2,"executioner":3}[unit.archetype]
 		id = ROSTERS[biome - 1][id]
@@ -118,13 +118,7 @@ func load_room() -> void:
 		art.free()
 	art = EnvironmentArt.new()
 	art.z_index = -1
-<<<<<<< 77
-======= 0
-	var art_id: int = biome - 1 if biome <= EnvironmentArt.NAMES.size() else ART_FALLBACK[biome - 1]
-	art.configure(art_id,data.width,data.ground_y,platforms,camera_x)
-======= 3
-	art.configure(mini(biome-1,EnvironmentArt.NAMES.size()-1),data.width,data.ground_y,platforms,camera_x)
->>>>>>>
+	art.configure_room(data, data.get("room_seed", data.room_id.hash()), camera_x)
 	add_child(art)
 	traversal.configure(self, data)
 	if data.has("traversal") or traversal.BIOMES.has(biome):
@@ -157,18 +151,14 @@ func _simulate(delta: float) -> void:
 	for i in enemies.size():
 		if enemies[i].hp <= 0 and not dead.has(i):
 			dead[i] = true
-<<<<<<< 101
-======= 2
-			field.slain(str(i),Vector2(enemies[i].x, enemies[i].get("y", GROUND)),enemies[i].get("elite",false))
-======= 3
-			var foe := enemies[i]
+			var foe: Dictionary = enemies[i]
 			if foe.has("summoner"):
 				continue
+			var feet := Vector2(foe.x, foe.get("floor_y", foe.get("y", GROUND)))
 			if Encounters.TABLE.has(foe.kind):
-				field.run.defeat(campaign.room().room_id,str(i),foe.depth,Vector2(foe.x,GROUND),true)
+				field.run.defeat(campaign.room().room_id,str(i),reward_depth(),feet,true)
 			else:
-				field.slain(str(i),Vector2(foe.x,GROUND),foe.get("elite",false))
->>>>>>>
+				field.slain(str(i),feet,foe.get("elite",false))
 	for trap in traps:
 		trap.tick(self,delta)
 	if cleared():
