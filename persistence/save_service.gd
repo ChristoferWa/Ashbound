@@ -176,6 +176,8 @@ func capture_checkpoint(host) -> bool:
 		return false
 	if not has_checkpoint() or checkpoint.seed != host.campaign.run_seed:
 		return false
+	if checkpoint.get("world_version", Checkpoint.World.LEGACY) != host.campaign.world_version:
+		return false
 	# A stale host must never roll claimed room rewards back to an earlier node.
 	if host.campaign.history.slice(0, checkpoint.history.size()) != checkpoint.history:
 		return false
@@ -187,12 +189,13 @@ func capture_checkpoint(host) -> bool:
 func _capture(host, id: String, p: Dictionary) -> bool:
 	if host.hp <= 0 or host.won:
 		return false
-	run_stats.deepest_biome = maxi(run_stats.deepest_biome, host.campaign.biome_id())
+	run_stats.deepest_biome = maxi(run_stats.deepest_biome, host.campaign.progression_depth())
 	var cleared: bool = host.cleared()
 	for enemy in host.enemies:
 		if not cleared and enemy.hp < enemy.max_hp:
 			return false
-		Ledger.encounter(run_stats, enemy.kind)
+		if not enemy.has("summoner"):
+			Ledger.encounter(run_stats, enemy.kind)
 	for item in [host.gear.current(0), host.gear.current(1)] + host.gear.carried() + host.field.run.bag:
 		Ledger.discover(run_stats, item)
 	var permanent := p.duplicate(true)
