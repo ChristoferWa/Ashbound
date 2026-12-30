@@ -101,8 +101,8 @@ func _summary(item: Item) -> String:
 	if not item:
 		return "Empty"
 	if item.slot == Item.Slot.SHIELD:
-		return "%s   %.0f%% block" % [item.label(), item.stat("block")]
-	return "%s   %.1f dmg / %.2f speed" % [item.label(), item.stat("damage"), item.stat("speed")]
+		return "%s   %.0f%% block" % [item.label(), item.stat("block")] + item.comparison_suffix()
+	return "%s   %.1f dmg / %.2f speed" % [item.label(), item.stat("damage"), item.stat("speed")] + item.comparison_suffix()
 
 func _equip(item: Item) -> void:
 	if not run.bag.has(item) or _game.pending_hit:

@@ -25,6 +25,9 @@ func _simulate(delta: float) -> void:
 		var step := delta
 		if has_method("relic_enemy_speed"):
 			step *= float(call("relic_enemy_speed",enemy))
+		if enemy.has("chill") and enemy.brain.state == enemy.brain.State.APPROACH:
+			var slow := .90 if enemy.kind in [3, 6, 9, 12] else .80
+			step = minf(step, delta * slow)
 		enemy.brain.tick(self, enemy, step)
 		if hp <= 0:
 			break

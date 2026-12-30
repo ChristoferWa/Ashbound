@@ -21,8 +21,8 @@ Shields can accompany any weapon. While guarding, reinforced shields add 3 point
 
 ## Builds
 
-Rare weapons roll one attack effect. Rare shields roll one utility effect.
-Epic equipment rolls one from each group. Duplicate effects across both
+Rare gear rolls one independent effect. Epic gear rolls a compatible pair.
+See [build synergies](../builds/INTEGRATION.md) for the expanded pools and limits. Duplicate effects across both
 slots apply once. The item style and rarity generator retains its original
 seed sequence. A separate seeded stream selects affixes. Cosmetic motes
 use animation time and never call a random generator.
@@ -86,10 +86,8 @@ temporary bonuses and preserve the lightning cooldown.
   is idempotent and handles rewards for direct and secondary kills.
   The host provides gear, hp (max 100), enemies with hp and x fields,
   and spawn_drop(x). Status clocks and reward markers live on the enemy.
-  The 0.5 resolver already drops direct kills and has no hit signal.
-  The adapter compares HP around potential impacts and passes true for
-  those drops. Replace that sampling with a single direct on_hit call if
-  the combat module publishes an impact event.
+  The resolver records direct contacts through `build_impact`. The adapter
+  passes true for direct drops and advances charges on the first contact only.
 
 ## Validation
 

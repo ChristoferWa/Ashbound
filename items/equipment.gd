@@ -37,7 +37,7 @@ func active_effects() -> Array[String]:
 
 
 # A new snapshot every time. Never modify a shared template or a rolled item.
-func stats(hp: int = 100, riposte_seconds: float = 0) -> Dictionary:
+func stats(hp: int = 100, riposte_seconds: float = 0, speed_factor := 1.0) -> Dictionary:
 	var result := {}
 	for slot in [Item.Slot.WEAPON, Item.Slot.SHIELD]:
 		var item := current(slot)
@@ -45,6 +45,7 @@ func stats(hp: int = 100, riposte_seconds: float = 0) -> Dictionary:
 		for key in keys:
 			result[key] = item.stat(key) if item else 0.0
 	var effects := active_effects()
+	result.speed *= speed_factor
 	if hp <= 35 and "fury" in effects:
 		result.speed *= 1.15
 	if riposte_seconds > 0 and "riposte" in effects:

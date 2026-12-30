@@ -20,6 +20,7 @@ static func stock(run_seed: int, location: String, biome: int, snapshot: Diction
 			weapons.append(base)
 	# Keep the original three selection calls on the rarity stream. Unlike a
 	# one-entry shield pool, a larger pool consumes a random number in Godot.
+	var affixes := stream(run_seed, "affixes/" + location)
 	var choices := stream(run_seed, "designs/" + location)
 	var result: Array[Dictionary] = []
 	var pools := [weapons, weapons, shields]
@@ -31,7 +32,7 @@ static func stock(run_seed: int, location: String, biome: int, snapshot: Diction
 			index = choices.randi_range(0,pool.size()-1)
 		var base: Item = pool.pop_at(index)
 		var tier := Loot.tier_for(biome, rng.randi_range(0, 9999))
-		var item := Loot.make_item(base, tier, rng.randi_range(0, 1) == 1)
+		var item := Loot.make_item(base, tier, rng.randi_range(0, 1) == 1, affixes.randi())
 		var value := item.stat("block") if item.slot == Item.Slot.SHIELD else (
 			item.stat("damage") * item.stat("speed") * 0.5 + item.reach * 0.08)
 		var price := roundi((13 + value + 6 * biome) * (1 + 0.4 * tier))

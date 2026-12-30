@@ -328,8 +328,8 @@ func _summary(item) -> String:
 	if item == null:
 		return "None"
 	if item.slot == 1:
-		return "%s | %.0f%% block" % [item.label(), item.stat("block")]
-	return "%s | %.1f dmg / %.2f speed / %.0f reach" % [item.label(), item.stat("damage"), item.stat("speed"), item.stat("reach")]
+		return "%s | %.0f%% block" % [item.label(), item.stat("block")] + item.comparison_suffix()
+	return "%s | %.1f dmg / %.2f speed / %.0f reach" % [item.label(), item.stat("damage"), item.stat("speed"), item.stat("reach")] + item.comparison_suffix()
 
 func _interact() -> void:
 	if game.hp <= 0 or game.won:
