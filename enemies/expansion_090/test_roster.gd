@@ -190,7 +190,8 @@ func generation() -> void:
 		check(batch.filter(func(u): return Registry.spec(u.kind).role in ["caster","ranged"]).size() <= 1, "backline limit")
 	check(stats.enemies_defeated == 16 and stats.bosses_defeated == 0, "ordinary classification")
 	for kind in range(40,48):
-		check(Kinds.is_boss(kind) and Legacy.spawn(game, 310, kind).is_empty(), "boss reservation")
+		var spawned: Dictionary = Legacy.spawn(game, 310, kind)
+		check(Kinds.is_boss(kind) and not Kinds.ordinary(kind) and not spawned.is_empty() and spawned.get("kind") == kind and Registry.spec(kind).is_empty(), "boss dispatch and ordinary roster reservation")
 	check(Registry.query("unknown").is_empty(), "unknown biome")
 
 
