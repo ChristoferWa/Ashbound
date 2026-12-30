@@ -1,8 +1,10 @@
 extends RefCounted
 
+const EnemyKinds = preload("res://enemies/expansion_090/kinds.gd")
+
 const Weapons = preload("res://combat/weapons.gd")
 
-static func resolve(game, reach: float, base_damage: int, slam: bool) -> void:
+static func resolve(game, reach: float, base_damage: int, slam: bool, height := 58.0) -> void:
 	var behind := 12.0
 	if game.equipped == Weapons.RAPIER:
 		behind = 0.0
@@ -13,21 +15,27 @@ static func resolve(game, reach: float, base_damage: int, slam: bool) -> void:
 		var forward: float = dx * game.facing
 		if enemy.hp <= 0 or absf(dx) > reach or (not slam and forward < -behind):
 			continue
+		var feet_y: float = enemy.get("y", game.GROUND)
+		if absf(game.hero.y - feet_y) > (35.0 if slam else height):
+			continue
+		var boss := EnemyKinds.is_boss(enemy.kind)
 		var push := signf(dx) if slam else float(game.facing)
 		var damage := base_damage
 		if not slam and game.equipped == Weapons.HALBERD and forward < 46:
 			damage = roundi(base_damage * .60)
+		if EnemyKinds.ordinary(enemy.kind):
+			damage = enemy.brain.mitigate(game, enemy, damage, slam)
 		if game.has_method("build_impact"):
 			damage = game.build_impact(enemy, damage, slam)
 		if game.has_method("relic_impact"):
 			damage = game.relic_impact(enemy,damage)
 		enemy.hp -= damage
-		enemy.hurt = .16 if enemy.kind != 3 else .07
+		enemy.hurt = .16 if not boss else .07
 		if not slam and game.equipped == Weapons.RAPIER:
 			enemy.hurt *= .40
 			push *= .25
-		enemy.x = clampf(enemy.x + push * (8 if enemy.kind == 3 else 16), 30, game.WIDTH - 30)
-		game.burst(Vector2(enemy.x, game.GROUND - 30), Color("#f0c77e"))
+		enemy.x = clampf(enemy.x + push * (8 if boss else 16), 30, game.WIDTH - 30)
+		game.burst(Vector2(enemy.x, feet_y - 30), Color("#f0c77e"))
 		game.shake = 5 if damage >= 30 else 3
 		game.freeze = .055 if damage >= 30 else .025
 		if enemy.hp <= 0:

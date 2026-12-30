@@ -153,5 +153,7 @@ func bestiary() -> void:
 		var id: String = Ledger.SPECIES[kind]
 		if kind in [0,4,7,10]:
 			_text(rows, Registry.BIOMES[1 + int(kind >= 4) + int(kind >= 7) + int(kind >= 10)].name.to_upper())
+		elif Ledger.EnemyKinds.ordinary(kind) and (kind - 13) % 4 == 0:
+			_text(rows, Ledger.EnemyKinds.BIOMES[(kind - 13) / 4].capitalize().to_upper())
 		_text(rows, "    %s   ·   %d" % [id.capitalize(), stats.bestiary[id]] if stats.bestiary.has(id) else "    Undiscovered")
 	_button(content, "Back", home)

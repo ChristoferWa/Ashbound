@@ -161,8 +161,7 @@ func _simulate(delta: float) -> void:
 		_start_attack()
 
 func strike() -> void:
-	if hero.y >= GROUND - (78 if aerial else 58):
-		Hits.resolve(self, move.z, int(move.w), false)
+	Hits.resolve(self, move.z, int(move.w), false, 78 if aerial else 58)
 
 func spawn_drop(x: float) -> void:
 	var item := loot.roll(1)

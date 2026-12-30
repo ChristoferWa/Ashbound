@@ -54,6 +54,10 @@ func load_room() -> void:
 	traps.clear()
 	dead.clear()
 	for unit in data.enemies:
+		var expansion_kind: int = unit.get("kind", Registry.EnemyKinds.SPECIES.find(unit.get("archetype", "")))
+		if Registry.EnemyKinds.ordinary(expansion_kind):
+			Registry.Expansion.spawn_unit(self, unit, room)
+			continue
 		var id: int = {"hollow_guard":0,"ash_archer":1,"ash_stalker":2,"executioner":3}[unit.archetype]
 		if biome > 1:
 			id = [4,7,10][biome-2] + (2 if unit.rank == "boss" else int(id == 1))
@@ -98,7 +102,7 @@ func _simulate(delta: float) -> void:
 	for i in enemies.size():
 		if enemies[i].hp <= 0 and not dead.has(i):
 			dead[i] = true
-			field.slain(str(i),Vector2(enemies[i].x,GROUND),enemies[i].get("elite",false))
+			field.slain(str(i),Vector2(enemies[i].x, enemies[i].get("y", GROUND)),enemies[i].get("elite",false))
 	for trap in traps:
 		trap.tick(self,delta)
 	if cleared():

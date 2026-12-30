@@ -1,5 +1,7 @@
 extends "res://combat/game.gd"
 
+const EnemyKinds = preload("res://enemies/expansion_090/kinds.gd")
+
 # Opt-in host for the existing three-room prototype. No project autoload.
 const Field = preload("res://encounters/field.gd")
 @export var run_seed := 601
@@ -44,7 +46,7 @@ func _simulate(delta: float) -> void:
 	for i in enemies.size():
 		if enemies[i].hp <= 0 and not _dead.has(i):
 			_dead[i] = true
-			field.slain(str(i),Vector2(enemies[i].x,GROUND),enemies[i].kind == 3)
+			field.slain(str(i),Vector2(enemies[i].x,GROUND),EnemyKinds.is_boss(enemies[i].kind))
 
 func hurt_player(amount: int) -> void:
 	if invulnerable <= 0 and parry <= 0:

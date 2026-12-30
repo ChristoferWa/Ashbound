@@ -1,5 +1,7 @@
 extends "res://main.gd"
 
+const EnemyKinds = preload("res://enemies/expansion_090/kinds.gd")
+
 const BRAINS := [
 	preload("res://enemies/hollow_guard.gd"),
 	preload("res://enemies/ash_archer.gd"),
@@ -26,7 +28,7 @@ func _simulate(delta: float) -> void:
 		if has_method("relic_enemy_speed"):
 			step *= float(call("relic_enemy_speed",enemy))
 		if enemy.has("chill") and enemy.brain.state == enemy.brain.State.APPROACH:
-			var slow := .90 if enemy.kind in [3, 6, 9, 12] else .80
+			var slow := .90 if EnemyKinds.is_boss(enemy.kind) else .80
 			step = minf(step, delta * slow)
 		enemy.brain.tick(self, enemy, step)
 		if hp <= 0:
