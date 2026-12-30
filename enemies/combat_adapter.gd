@@ -32,12 +32,7 @@ func _simulate(delta: float) -> void:
 		if has_method("relic_enemy_speed"):
 			step *= float(call("relic_enemy_speed",enemy))
 		if enemy.has("chill") and enemy.brain.state == enemy.brain.State.APPROACH:
-<<<<<<< 29
-======= 2
-			var slow := .90 if EnemyKinds.is_boss(enemy.kind) else .80
-======= 3
 			var slow := .90 if BossKinds.is_boss(enemy.kind) else .80
->>>>>>>
 			step = minf(step, delta * slow)
 		if BossKinds.IDS.has(enemy.kind):
 			step = clampf(step, delta*.80, delta)
