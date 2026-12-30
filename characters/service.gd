@@ -35,6 +35,8 @@ const ROSTER := {
 var _selected := DEFAULT
 var _unlocked := [DEFAULT]
 var _counts := {}
+# Unlocks this build does not know. Kept so a later build can honour them.
+var _inactive := []
 
 func available() -> Array:
 	return ROSTER.keys()
@@ -72,15 +74,18 @@ func progress(id: String) -> int:
 	return goal if id in _unlocked else clampi(_counts.get(id, 0), 0, goal)
 
 func serialize() -> Dictionary:
-	return {"selected": _selected, "unlocked": unlocked()}
+	return {"selected": _selected, "unlocked": unlocked() + _inactive}
 
 # Read only the optional character section. Never merge a run into the ledger.
 func restore(data: Dictionary, stats: Dictionary) -> void:
 	_unlocked = [DEFAULT]
+	_inactive = []
 	if data.get("unlocked") is Array:
 		for id in data.unlocked:
 			if id is String and ROSTER.has(id) and id not in _unlocked:
 				_unlocked.append(id)
+			elif id is String and not ROSTER.has(id) and id not in _inactive:
+				_inactive.append(id)
 	evaluate(stats)
 	var pick = data.get("selected")
 	_selected = pick if pick is String and pick in _unlocked else DEFAULT

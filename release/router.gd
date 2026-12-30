@@ -19,6 +19,19 @@ func _ready() -> void:
 	adapter = Adapter.new(account,relics,saves)
 	adapter.available = loaded
 	show_refuge()
+	if not saves.quarantine_notice.is_empty():
+		_announce(saves.quarantine_notice)
+
+func _announce(message: String) -> void:
+	var dialog := AcceptDialog.new()
+	dialog.title = "Saved run set aside"
+	dialog.dialog_text = message
+	dialog.dialog_autowrap = true
+	dialog.get_ok_button().custom_minimum_size = Vector2(120, 44)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(420, 170))
 
 func show_refuge() -> void:
 	if saves.get_parent() == null:

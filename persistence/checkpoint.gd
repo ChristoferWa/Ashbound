@@ -40,6 +40,10 @@ static func capture(host, run_id: String, stats: Dictionary, temporary: Dictiona
 # Build everything off-tree. No live run is touched until all validation succeeds.
 static var validation_error := ""
 
+# Godot raises a script error when it compares some mixed types with ==.
+static func _same(a, b) -> bool:
+	return typeof(a) == typeof(b) and var_to_bytes(a) == var_to_bytes(b)
+
 static func prepare(data) -> Dictionary:
 	validation_error = ""
 	if not data is Dictionary or not data.get("run_id") is String or data.run_id.is_empty():
@@ -71,7 +75,7 @@ static func prepare(data) -> Dictionary:
 		validation_error = "world version"
 		return {}
 	var world := World.new(data.seed, version)
-	if data.route != _route(world) or data.history.is_empty() or data.history[0] != 0:
+	if not _same(data.route, _route(world)) or data.history.any(func(node): return not node is int) or data.history.is_empty() or data.history[0] != 0:
 		validation_error = "route or history"
 		return {}
 	world.enter()
@@ -79,7 +83,7 @@ static func prepare(data) -> Dictionary:
 		if not node is int or not world.resolve(world.current) or not world.travel(node):
 			validation_error = "route transition"
 			return {}
-	if data.current != world.current or data.biome != world.biome_id() or data.get("room") != world.room().room_id:
+	if data.current != world.current or data.biome != world.biome_id() or not _same(data.get("room"), world.room().room_id):
 		validation_error = "current room"
 		return {}
 	if version == World.EXPANDED or data.has("progression_depth"):

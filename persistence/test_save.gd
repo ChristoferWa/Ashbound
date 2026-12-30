@@ -132,7 +132,7 @@ func _run() -> void:
 	assert(service.load_profile() and not service.has_checkpoint())
 	assert(not service.settle(id, "victory", 10) and service.profile.ash_shards == 62)
 	assert(service.profile.statistics.enemies_defeated == 13)
-	assert(service.profile.statistics.bosses_defeated == 4 and service.profile.statistics.bestiary.size() == 13)
+	assert(service.profile.statistics.bosses_defeated == 4 and service.profile.statistics.bestiary.size() == 15)
 	assert(service.profile.statistics.completed_runs == 1 and service.profile.statistics.longest_run_ms == 68000)
 	assert(service.profile.statistics.weapon_usage.spear == 1 and service.profile.weapon_discoveries.spear)
 	# Recovery itself repairs the backup, before another save is attempted.

@@ -6,7 +6,10 @@ const LIMITS := {
 	"thunder": 3.0, "focus": 3.0, "guard": 3.0, "heal": 12.0, "echo": 2.0,
 }
 var selected: Array = []
+# Relics that left the catalog stay in _owned, inactive, until they return.
 var _owned := {}
+# Replaceable so tests can model future catalogs.
+var catalog: Dictionary = DATA
 var _capacity := 0
 var _loadout := []
 var _running := false
@@ -20,17 +23,29 @@ func serialize_profile() -> Dictionary:
 
 func restore_profile(data: Dictionary) -> bool:
 	var payload := {"version":data.get("version",1),"owned":data.get("owned",[])}
-	if not import_state(payload):
+	var picks = data.get("loadout",[])
+	if not picks is Array or not import_state(payload):
 		return false
-	selected = data.get("loadout",[]).duplicate()
+	# A retired relic stays owned but cannot occupy a slot in the next run.
+	selected = []
+	for id in picks:
+		if id is String and owns(id) and id not in selected:
+			selected.append(id)
 	return true
 
 func serialize_run() -> Dictionary:
 	return checkpoint()
 
+# Checks everything first. A rejected payload leaves the current run alone.
 func restore_run(data: Dictionary) -> bool:
+	if _parse_run(data).is_empty() or data.ids.size() > _capacity:
+		return false
 	end_run()
 	return restore(data)
+
+# Structure only. Capacity depends on the host and is checked on restore.
+func can_restore_run(data) -> bool:
+	return data is Dictionary and not _parse_run(data).is_empty()
 
 func running() -> bool:
 	return _running
@@ -39,7 +54,10 @@ func capacity() -> int:
 	return _capacity
 
 func owns(id: String) -> bool:
-	return _owned.has(id)
+	return catalog.has(id) and _owned.has(id)
+
+func inactive() -> Array:
+	return _owned.keys().filter(func(id): return not catalog.has(id))
 
 func loadout() -> Array:
 	return _loadout.duplicate()
@@ -52,12 +70,14 @@ func sync_progression(flags: Dictionary) -> bool:
 		_capacity = 1
 		if flags.get("relic_slot_2") is bool and flags.relic_slot_2:
 			_capacity = 2
+	if selected.size() > _capacity:
+		selected = selected.slice(0, _capacity)
 	return true
 
 func unlock(id: String, spend: Callable) -> bool:
-	if _running or not DATA.has(id) or owns(id) or not spend.is_valid():
+	if _running or not catalog.has(id) or owns(id) or not spend.is_valid():
 		return false
-	var paid = spend.call(DATA[id].cost)
+	var paid = spend.call(catalog[id].cost)
 	if not paid is bool or not paid:
 		return false
 	_owned[id] = true
@@ -71,7 +91,7 @@ func import_state(data: Dictionary) -> bool:
 		return false
 	var next := {}
 	for id in data.owned:
-		if not id is String or not DATA.has(id) or next.has(id):
+		if not id is String or id.is_empty() or next.has(id):
 			return false
 		next[id] = true
 	_owned = next
@@ -113,35 +133,48 @@ func checkpoint() -> Dictionary:
 func _bounded(value, limit: float, whole := false) -> bool:
 	return (value is int or value is float) and value >= 0 and value <= limit and (not whole or value == floor(value))
 
-func restore(data: Dictionary) -> bool:
-	if _running or data.get("version") != 1 or not data.get("ids") is Array or not valid_loadout(data.ids):
-		return false
+# Returns the normalized run state, or nothing if any part is unusable.
+func _parse_run(data: Dictionary) -> Dictionary:
+	if not (data.get("version") is int or data.get("version") is float) or data.version != 1 or not data.get("ids") is Array:
+		return {}
+	for id in data.ids:
+		# A relic retired during the run stays in its loadout.
+		if not id is String or not _owned.has(id) or data.ids.count(id) != 1:
+			return {}
 	if not data.get("rng") is String or not data.rng.is_valid_int() or str(int(data.rng)) != data.rng:
-		return false
+		return {}
 	if not data.get("run") is Dictionary:
-		return false
+		return {}
 	var r: Dictionary = data.run.duplicate(true)
 	if r.size() != 10 or not r.get("timers") is Dictionary or r.timers.size() != LIMITS.size():
-		return false
+		return {}
 	for key in LIMITS:
 		if not _bounded(r.timers.get(key), LIMITS[key]):
-			return false
+			return {}
 	if not r.get("saved") is bool or not r.get("chests") is Array or r.chests.size() > 3:
-		return false
+		return {}
 	for chest in r.chests:
 		if not chest is String or chest.is_empty() or r.chests.count(chest) != 1:
-			return false
+			return {}
 	for key in ["mark", "slowed", "poisoned"]:
 		if not r.get(key) is String:
-			return false
+			return {}
 	for key in ["heals", "coins", "ticks"]:
 		if not _bounded(r.get(key), 9 if key == "coins" else 3, true):
-			return false
+			return {}
 		r[key] = int(r[key])
 	if not _bounded(r.get("next"), 1) or (r.ticks > 0 and r.poisoned.is_empty()):
+		return {}
+	return r
+
+func restore(data: Dictionary) -> bool:
+	if _running:
 		return false
-	if not begin_run(data.ids, 0):
+	var r := _parse_run(data)
+	if r.is_empty() or data.ids.size() > _capacity:
 		return false
+	_running = true
+	_loadout = data.ids.duplicate()
 	_run = r
 	_rng.state = int(data.rng)
 	return true

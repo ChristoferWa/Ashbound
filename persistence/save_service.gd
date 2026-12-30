@@ -5,7 +5,8 @@ const Store = preload("store.gd")
 const Exploration = preload("res://exploration/rules.gd")
 const Checkpoint = preload("checkpoint.gd")
 const Ledger = preload("res://statistics/ledger.gd")
-const VERSION := 2
+const Migrations = preload("migrations.gd")
+const VERSION := Migrations.LATEST
 signal warning(message: String)
 
 var store: Store
@@ -15,6 +16,8 @@ var run_stats := Ledger.fresh()
 var progression
 var relics
 var _ready_to_save := false
+# Shown to the player until the next load. Empty when the run loaded normally.
+var quarantine_notice := ""
 
 
 func _init(directory := "user://ashbound") -> void:
@@ -46,64 +49,116 @@ static func _plain(value, depth := 0) -> bool:
 	return value == null or value is String or value is StringName or value is bool or value is int or (value is float and is_finite(value))
 
 
-static func _valid(data: Dictionary) -> bool:
-	if not data.get("version") is int or data.version < 1 or data.version > VERSION:
-		return false
-	if not data.get("profile") is Dictionary:
-		return false
-	var p: Dictionary = data.profile
-	if data.version == 1:
-		if p.has("shards"):
-			p.ash_shards = p.shards
-			p.erase("shards")
-		if not data.has("run"):
-			data.run = {}
-		data.version = 2
-	if not p.get("ash_shards") is int or p.ash_shards < 0:
+static func _valid_profile(p) -> bool:
+	if not p is Dictionary or not p.get("ash_shards") is int or p.ash_shards < 0:
 		return false
 	p.merge(defaults())
 	for key in ["progression", "relics", "achievements", "statistics", "settled", "claims", "weapon_discoveries"]:
 		if not p[key] is Dictionary:
 			return false
 	for id in p.settled:
-		if not id is String or p.settled[id] not in ["death", "victory", "abandon"]:
+		if not id is String or not p.settled[id] is String or p.settled[id] not in ["death", "victory", "abandon"]:
 			return false
 	for id in p.claims:
 		if not id is String or not p.claims[id] is bool or not p.claims[id]:
 			return false
 	p.statistics.merge(Ledger.fresh())
-	if not _plain(p) or not Ledger.valid(p.statistics) or not data.get("run") is Dictionary:
+	return _plain(p) and Ledger.valid(p.statistics)
+
+
+static var run_problem := ""
+
+
+# Can this run be continued with an already valid profile? Sets run_problem.
+# A bool on purpose: a script error in here yields false, never "no problem".
+static func _valid_run(run, p: Dictionary) -> bool:
+	run_problem = "run data"
+	if not run is Dictionary:
 		return false
-	if data.run.is_empty():
+	if run.is_empty():
 		return true
-	if not _plain(data.run.get("relics")) or p.settled.has(data.run.get("run_id")):
+	run_problem = "relic data"
+	if not _plain(run.get("relics")):
 		return false
-	if Checkpoint.prepare(data.run).is_empty():
+	run_problem = "already settled"
+	if p.settled.has(run.get("run_id")):
 		return false
-	for id in data.run.get("exploration", {}):
-		if (data.run.exploration[id] == "claimed") != p.claims.has(data.run.run_id + "/" + id):
+	Checkpoint.validation_error = ""
+	run_problem = "checkpoint"
+	if Checkpoint.prepare(run).is_empty():
+		if not Checkpoint.validation_error.is_empty():
+			run_problem = Checkpoint.validation_error
+		return false
+	run_problem = "exploration receipts"
+	for id in run.get("exploration", {}):
+		if (run.exploration[id] == "claimed") != p.claims.has(run.run_id + "/" + id):
 			return false
 	return true
 
 
+# Strict: only a completely valid snapshot may be written.
+static func _valid(data: Dictionary) -> bool:
+	return data.get("version") is int and data.version == VERSION and _valid_profile(data.get("profile")) \
+		and _valid_run(data.get("run"), data.profile)
+
+
+# Tolerant: the permanent profile alone decides whether a file can be opened.
+static func _openable(data: Dictionary) -> bool:
+	return Migrations.upgrade(data) and _valid_profile(data.profile)
+
+
 func load_profile() -> bool:
 	_ready_to_save = false
-	var data := store.load_best(VERSION, _valid)
+	quarantine_notice = ""
+	var data := store.load_best(VERSION, _openable)
 	if not store.message.is_empty():
 		warning.emit(store.message)
 	if not store.writable:
 		return false
+	var original := store.original()
+	if not original.is_empty() and original.version < VERSION:
+		store.preserve("save.v%d" % original.version, original)
 	profile = data.get("profile", defaults())
-	checkpoint = data.get("run", {})
-	run_stats = checkpoint.get("stats", Ledger.fresh()).duplicate(true)
-	if progression and not progression.restore_profile(profile.progression.duplicate(true)):
+	checkpoint = {}
+	run_stats = Ledger.fresh()
+	if progression and not progression.restore_profile(_opening_account(profile)):
 		warning.emit("Progression data could not be restored.")
 		return false
 	if relics and not relics.restore_profile(profile.relics.duplicate(true)):
 		warning.emit("Relic data could not be restored.")
 		return false
 	_ready_to_save = true
+	var run = data.get("run")
+	if run == null:
+		run = {}
+	if not _valid_run(run, profile):
+		_quarantine(original, run_problem)
+	elif not run.is_empty() and relics and relics.has_method("can_restore_run") and not relics.can_restore_run(run.relics):
+		_quarantine(original, "relic state")
+	else:
+		checkpoint = run
+		run_stats = checkpoint.get("stats", Ledger.fresh()).duplicate(true)
 	return true
+
+
+# Shards saved without a ledger would vanish at the first synchronized commit.
+# Give them an opening entry. Payloads from other services stay untouched.
+func _opening_account(p: Dictionary) -> Dictionary:
+	var state: Dictionary = p.progression.duplicate(true)
+	if p.ash_shards > 0 and progression.has_method("import_state") and state == {"unlocks": []}:
+		return {"version": 2, "balance": p.ash_shards, "owned": [], "prices": {},
+			"adjustment": p.ash_shards, "claims": {}}
+	return state
+
+
+# The untouched run is written to its own file before the save drops it. If
+# that write fails the save stays as it was, and every commit tries again.
+func _quarantine(original: Dictionary, problem: String) -> void:
+	store.preserve("run-quarantine", {"version": original.version, "reason": problem,
+		"time": int(Time.get_unix_time_from_system()), "run": original.get("run")})
+	quarantine_notice = "Your saved run could not be continued (%s). It was set aside, and your permanent progress is safe." % problem
+	warning.emit(quarantine_notice)
+	save_profile()
 
 
 func _commit(p: Dictionary, run: Dictionary, sync_services := true) -> bool:
@@ -225,9 +280,13 @@ func restore_checkpoint(host, data: Dictionary) -> bool:
 	var prepared := Checkpoint.prepare(data)
 	if prepared.is_empty():
 		return false
+	# restore_run changes nothing when it refuses, and apply cannot fail on a
+	# prepared checkpoint. So either everything below happens or none of it.
+	if relics and not relics.restore_run(data.relics.duplicate(true)):
+		return false
 	Checkpoint.apply(host, data, prepared)
 	run_stats = data.stats.duplicate(true)
-	return not relics or relics.restore_run(data.relics.duplicate(true))
+	return true
 
 
 func claim_reward(run_id: String, event_id: String, shards: int) -> bool:

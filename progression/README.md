@@ -22,10 +22,12 @@ autoload or run gold/material conversion.
   amounts or missing purchases. A cold start requires the latest durable
   account from the save owner. No in-memory service can detect a rolled-back
   file on a fresh process.
-- Schema 1 stores `version`, `balance`, `owned` (ID array), and `claims`
-  (run ID → event ID → integer award). Keep all receipts. Import verifies
-  whole JSON numbers, the ownership graph and credits minus catalog prices.
-  Migrate the schema before changing prices or retiring IDs.
+- Schema 2 stores `version`, `balance`, `owned` (ID array), `prices` (ID →
+  price paid), `adjustment`, `claims` (run ID → event ID → integer award) and
+  `relic_spending`. Keep all receipts. Import verifies the balance against
+  those recorded amounts, never against today's catalog. Prices can therefore
+  change freely, and IDs that left the catalog stay owned but inactive.
+  Schema 1 is still accepted, see `persistence/README.md` for migrations.
 - Call on the main thread. `balance()`, `owns(id)`, `can_purchase(id)`
   and `purchase(id)` are the hub API. A rejected purchase or duplicate
   `grant_reward(run_id, event_id, amount)` returns false without mutation.

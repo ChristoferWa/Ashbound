@@ -3,13 +3,18 @@ extends RefCounted
 signal changed
 
 const Catalog = preload("res://progression/catalog.gd")
+const Migrations = preload("res://persistence/migrations.gd")
 const UPGRADES = Catalog.UPGRADES
 const MAX_SHARDS := 2147483647
 const PROFILE := "@profile"
 
+# Replaceable so tests can model future catalogs.
+var catalog: Dictionary = UPGRADES
 # Nested dictionaries keep run and event boundaries unambiguous in JSON.
 var _claims := {}
+# Purchased ID to the price paid. IDs that left the catalog stay here, inactive.
 var _owned := {}
+var _adjustment := 0
 var _balance := 0
 var _relic_spending := {}
 
@@ -17,23 +22,27 @@ func balance() -> int:
 	return _balance
 
 func owns(id: String) -> bool:
-	return _owned.has(id)
+	return catalog.has(id) and _owned.has(id)
+
+# Purchases kept for the player although this build no longer offers them.
+func inactive() -> Array:
+	return _owned.keys().filter(func(id): return not catalog.has(id))
 
 func _requirements_met(id: String, owned: Dictionary) -> bool:
-	for prerequisite in UPGRADES[id].requires:
+	for prerequisite in catalog[id].requires:
 		if not owned.has(prerequisite):
 			return false
 	return true
 
 func can_purchase(id: String) -> bool:
-	return UPGRADES.has(id) and not owns(id) and _requirements_met(id, _owned) \
-		and _balance >= UPGRADES[id].cost
+	return catalog.has(id) and not owns(id) and _requirements_met(id, _owned) \
+		and _balance >= catalog[id].cost
 
 func purchase(id: String) -> bool:
 	if not can_purchase(id):
 		return false
-	_balance -= UPGRADES[id].cost
-	_owned[id] = true
+	_owned[id] = int(catalog[id].cost)
+	_balance -= _owned[id]
 	changed.emit()
 	return true
 
@@ -60,7 +69,9 @@ func _credit(scope: String, event: String, amount: int) -> bool:
 func get_run_modifiers() -> Dictionary:
 	var result := {"max_flask_charges": 2, "weapon_discovery_tier": 0, "relic_slots": 0}
 	for id in _owned:
-		var upgrade: Dictionary = UPGRADES[id]
+		if not catalog.has(id):
+			continue
+		var upgrade: Dictionary = catalog[id]
 		result[upgrade.modifier] = maxi(result[upgrade.modifier], upgrade.value)
 	return result
 
@@ -107,28 +118,36 @@ func restore_profile(data: Dictionary) -> bool:
 	return import_state(data)
 
 func export_state() -> Dictionary:
-	return {"version": 1, "balance": _balance, "owned": _owned.keys(), "claims": _claims.duplicate(true), "relic_spending": _relic_spending.duplicate(true)}
+	return {"version": 2, "balance": _balance, "owned": _owned.keys(), "prices": _owned.duplicate(),
+		"adjustment": _adjustment, "claims": _claims.duplicate(true), "relic_spending": _relic_spending.duplicate(true)}
 
 func _whole(value: Variant) -> bool:
 	return (value is int or value is float) and value >= 0 and value <= MAX_SHARDS and int(value) == value
 
 func import_state(data: Dictionary) -> bool:
 	# Validate a detached candidate before replacing any live account data.
-	if not _whole(data.get("version")) or data.version != 1 or not _whole(data.get("balance")):
+	if _whole(data.get("version")) and data.version == 1:
+		data = Migrations.progression_1_to_2(data)
+	if not _whole(data.get("version")) or data.version != 2 or not _whole(data.get("balance")):
 		return false
 	if not data.get("owned") is Array or not data.get("claims") is Dictionary:
 		return false
+	var prices = data.get("prices")
+	var adjustment = data.get("adjustment", 0)
+	if not prices is Dictionary or prices.size() != data.owned.size():
+		return false
+	if not (adjustment is int or adjustment is float) or not is_finite(adjustment) or int(adjustment) != adjustment:
+		return false
+	# Judge purchases by what was paid, never by today's catalog. Prices,
+	# prerequisites and IDs may all have changed since.
 	var owned := {}
 	var claims := {}
-	var total := 0
+	var total := int(adjustment)
 	for id in data.owned:
-		if not _valid_id(id) or not UPGRADES.has(id) or owned.has(id):
+		if not _valid_id(id) or owned.has(id) or not _whole(prices.get(id)):
 			return false
-		owned[id] = true
-		total -= UPGRADES[id].cost
-	for id in owned:
-		if not _requirements_met(id, owned):
-			return false
+		owned[id] = int(prices[id])
+		total -= owned[id]
 	for scope in data.claims:
 		var events = data.claims[scope]
 		if not _valid_id(scope) or not events is Dictionary or events.is_empty():
@@ -140,7 +159,9 @@ func import_state(data: Dictionary) -> bool:
 				return false
 			claims[scope][event] = int(amount)
 			total += int(amount)
-	var spending: Dictionary = data.get("relic_spending", {})
+	var spending = data.get("relic_spending", {})
+	if not spending is Dictionary:
+		return false
 	for id in spending:
 		if not _valid_id(id) or not _whole(spending[id]) or spending[id] <= 0:
 			return false
@@ -152,7 +173,13 @@ func import_state(data: Dictionary) -> bool:
 		for event in _claims[scope]:
 			if claims.get(scope, {}).get(event) != _claims[scope][event]:
 				return false
-	_relic_spending = spending.duplicate(true)
+	for id in _owned:
+		if owned[id] != _owned[id]:
+			return false
+	_relic_spending = {}
+	for id in spending:
+		_relic_spending[id] = int(spending[id])
+	_adjustment = int(adjustment)
 	_claims = claims
 	_owned = owned
 	_balance = total
