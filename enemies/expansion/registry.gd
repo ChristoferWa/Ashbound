@@ -1,5 +1,8 @@
 extends RefCounted
 
+const EnemyKinds = preload("res://enemies/expansion_090/kinds.gd")
+
+const Expansion = preload("res://enemies/expansion_090/registry.gd")
 const Brain = preload("brain.gd")
 const Visual = preload("res://visuals/expansion/creature.gd")
 const Bosses = preload("res://bosses/expansion_090/registry.gd")
@@ -26,6 +29,9 @@ const TYPES := {
 
 # Call after load_room, when both parallel arrays are populated.
 static func spawn(game, x: float, kind: int, elite := false) -> Dictionary:
+	if EnemyKinds.ordinary(kind):
+		var modifier: String = Expansion.MODIFIERS[kind % Expansion.MODIFIERS.size()] if elite else ""
+		return Expansion.spawn(game, kind, Vector2(x, game.GROUND), "floor", 0, modifier)
 	if Bosses.TABLE.has(kind):
 		return Bosses.spawn(game,x,kind)
 	if kind < 0 or (kind > 3 and not TYPES.has(kind)):
