@@ -1,16 +1,8 @@
 extends RefCounted
 
-<<<<<<< 3
-======= 3
 const BossKinds = preload("res://bosses/expansion_090/classification.gd")
-const SPECIES := ["hollow_guard", "ash_archer", "ash_stalker", "executioner",
-	"blight_rat", "gutter_toad", "cistern_hydra", "cinder_wolf", "coalwing",
-	"briar_stag", "oathless_knight", "bone_caller", "sepulchral_king"]
-======= 2
 const EnemyKinds = preload("res://enemies/expansion_090/kinds.gd")
-
 const SPECIES := EnemyKinds.SPECIES
->>>>>>>
 const COUNTERS := ["total_runs", "completed_runs", "deaths", "deepest_biome",
 	"enemies_defeated", "elite_kills", "bosses_defeated", "perfect_parries",
 	"playtime_ms", "longest_run_ms", "damage_dealt", "damage_taken"]
@@ -50,28 +42,14 @@ static func valid(data) -> bool:
 
 
 static func encounter(data: Dictionary, kind: int, killed := false, elite := false) -> void:
-<<<<<<< 37
-======= 3
 	if not BossKinds.IDS.has(kind) and (kind < 0 or kind >= SPECIES.size()):
 		return
 	var id: String = BossKinds.IDS[kind] if BossKinds.IDS.has(kind) else SPECIES[kind]
 	data.bestiary[id] = data.bestiary.get(id, 0) + int(killed)
-======= 2
-	if kind >= 0 and kind < SPECIES.size():
-		var id: String = SPECIES[kind]
-		data.bestiary[id] = data.bestiary.get(id, 0) + int(killed)
-	elif not EnemyKinds.is_boss(kind):
-		return
->>>>>>>
 	if killed:
 		data.enemies_defeated += 1
 		data.elite_kills += int(elite)
-<<<<<<< 42
-======= 2
-		data.bosses_defeated += int(EnemyKinds.is_boss(kind))
-======= 3
 		data.bosses_defeated += int(BossKinds.is_major(kind))
->>>>>>>
 
 
 static func discover(data: Dictionary, item, used := false) -> void:
