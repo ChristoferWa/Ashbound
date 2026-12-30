@@ -28,7 +28,12 @@ func _physics_process(delta: float) -> void:
 		var visual := game.visuals[i]
 		current[visual] = enemy.hp
 		if enemy.hp < previous_hp.get(visual, enemy.max_hp):
+<<<<<<< 31
+======= 2
+			_feedback(Vector2(enemy.x, enemy.get("y", game.GROUND)-30), Sound.Cue.HIT, Color(COLORS[game.weapon]))
+======= 4
 			_feedback(Vector2(enemy.x, enemy.get("floor_y", game.GROUND)-30), Sound.Cue.HIT, Color(COLORS[game.weapon]))
+>>>>>>>
 	previous_hp = current
 	# hurt_player assigns these exact windows after the countdown tick.
 	if game.invulnerable != last_invulnerability:
