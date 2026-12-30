@@ -1,5 +1,7 @@
 extends RefCounted
 
+const EnemyKinds = preload("res://enemies/expansion_090/kinds.gd")
+
 # Stable IDs survive JSON and keep delayed poison out of subsequent rooms.
 static func index_room(room_id: String, enemies: Array) -> Dictionary:
 	var by_id := {}
@@ -11,7 +13,12 @@ static func impact(by_id: Dictionary, id: String, hp: int) -> Dictionary:
 	var enemy: Dictionary = by_id[id]
 	return {"source": "direct", "target": id, "hp": hp, "melee": true,
 		"burning": enemy.get("statuses", {}).has("fire"), "elite": enemy.get("elite", false),
+<<<<<<< 14
+======= 2
+		"boss": EnemyKinds.is_boss(enemy.kind)}
+======= 3
 		"boss": preload("res://bosses/expansion_090/classification.gd").is_boss(enemy.kind)}
+>>>>>>>
 
 # Call after the existing equipment effects. The arc ID must come from an
 # actual chain, never just from the presence of a lightning affix.
