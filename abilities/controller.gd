@@ -1,7 +1,13 @@
 extends RefCounted
 
+const EnemyKinds = preload("res://enemies/expansion_090/kinds.gd")
+
 const Catalog = preload("catalog.gd")
-const BOSS_KINDS := [3, 6, 9, 12]
+<<<<<<< 4
+======= 2
+======= 3
+const BOSS_KINDS := preload("res://bosses/expansion_090/classification.gd").ALL
+>>>>>>>
 const WINDUP := 0.48
 const FLIGHT := 0.34
 const JUMP_RANGE := 116.0
@@ -130,7 +136,7 @@ func modify_attack(game) -> void:
 func speed_factor(enemy: Dictionary) -> float:
 	if enemy.get("frost_seconds", 0.0) <= 0:
 		return 1.0
-	return 0.85 if enemy.kind in BOSS_KINDS else 0.5
+	return 0.85 if EnemyKinds.is_boss(enemy.kind) else 0.5
 
 # Tick within the combat ledger's damage sample and before normal weapon impacts.
 func update(game, delta: float) -> void:
@@ -179,7 +185,7 @@ func _point(enemy: Dictionary, game) -> Vector2:
 func _hit(game, enemy: Dictionary, damage: int) -> void:
 	if enemy.hp <= 0:
 		return
-	var boss: bool = enemy.kind in BOSS_KINDS
+	var boss: bool = EnemyKinds.is_boss(enemy.kind)
 	enemy.hp -= roundi(damage * 0.65) if boss else damage
 	hits.append({"point":_point(enemy, game), "time":age})
 	if enemy.hp <= 0:
