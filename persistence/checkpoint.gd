@@ -136,5 +136,6 @@ static func apply(host, data: Dictionary, prepared: Dictionary) -> void:
 	if data.cleared:
 		for i in host.enemies.size():
 			host.enemies[i].hp = 0
+			host.enemies[i].restored = true
 			host.dead[i] = true
 		world.resolve(world.current)

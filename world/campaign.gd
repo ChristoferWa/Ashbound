@@ -1,5 +1,6 @@
 extends "res://inventory/run.gd"
 
+const Encounters = preload("res://bosses/expansion_090/registry.gd")
 const World = preload("res://world/run.gd")
 const Registry = preload("res://enemies/expansion/registry.gd")
 const MonsterArt = preload("res://visuals/monster_pack.gd")
@@ -33,6 +34,11 @@ func start_run(run_seed: int) -> void:
 	campaign.completed.connect(func(): won = true)
 	campaign.enter()
 
+func reward_depth() -> int:
+	if not enemies.is_empty() and Encounters.TABLE.has(enemies[0].kind):
+		return enemies[0].depth
+	return super.reward_depth()
+
 func load_room() -> void:
 	_clear_actions()
 	var data: Dictionary = campaign.room()
@@ -53,6 +59,13 @@ func load_room() -> void:
 	platforms.assign(data.platforms)
 	traps.clear()
 	dead.clear()
+	var encounter := Encounters.room_kind(data)
+	if encounter != -1:
+		if not field.run._slain.has([data.room_id, "0"]):
+			Encounters.spawn(self,data.enemies[0].position.x,encounter,data.get("progression_depth",0))
+		# The encounter owns its entire floor and the original slot zero.
+		data.enemies = []
+		data.hazards = []
 	for unit in data.enemies:
 		var id: int = {"hollow_guard":0,"ash_archer":1,"ash_stalker":2,"executioner":3}[unit.archetype]
 		if biome > 1:
@@ -74,7 +87,7 @@ func load_room() -> void:
 		art.free()
 	art = EnvironmentArt.new()
 	art.z_index = -1
-	art.configure(biome-1,data.width,data.ground_y,platforms,camera_x)
+	art.configure(mini(biome-1,EnvironmentArt.NAMES.size()-1),data.width,data.ground_y,platforms,camera_x)
 	add_child(art)
 	var sites := []
 	if data.encounter_type in ["treasure","merchant"]:
@@ -98,7 +111,13 @@ func _simulate(delta: float) -> void:
 	for i in enemies.size():
 		if enemies[i].hp <= 0 and not dead.has(i):
 			dead[i] = true
-			field.slain(str(i),Vector2(enemies[i].x,GROUND),enemies[i].get("elite",false))
+			var foe := enemies[i]
+			if foe.has("summoner"):
+				continue
+			if Encounters.TABLE.has(foe.kind):
+				field.run.defeat(campaign.room().room_id,str(i),foe.depth,Vector2(foe.x,GROUND),true)
+			else:
+				field.slain(str(i),Vector2(foe.x,GROUND),foe.get("elite",false))
 	for trap in traps:
 		trap.tick(self,delta)
 	if cleared():

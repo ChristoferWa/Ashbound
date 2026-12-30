@@ -208,13 +208,17 @@ func _simulate(delta: float) -> void:
 	super._simulate(delta)
 	for i in enemies.size():
 		var enemy: Dictionary = enemies[i]
+		if i >= before.size() or enemy.has("summoner"):
+			continue
 		stats.damage_dealt += maxi(0, before[i] - maxi(0, enemy.hp))
 		if before[i] > 0 and enemy.hp <= 0:
 			var elite: bool = enemy.get("elite", false) or (i == 0 and campaign.room().encounter_type == "elite")
 			Ledger.encounter(stats, enemy.kind, true, elite)
 	if hp > 0 and cleared() and not saves.checkpoint.cleared and external_save:
 		var kind: String = campaign.room().encounter_type
-		if kind == "boss":
+		if not enemies.is_empty() and Encounters.TABLE.has(enemies[0].kind):
+			Encounters.reward(progression_service,saves.checkpoint.run_id,campaign.room().room_id,enemies[0])
+		elif kind == "boss":
 			progression_service.on_boss_killed(saves.checkpoint.run_id,biome)
 			progression_service.on_biome_cleared(saves.checkpoint.run_id,biome)
 		elif kind == "elite":
@@ -222,7 +226,7 @@ func _simulate(delta: float) -> void:
 	if hp > 0 and cleared() and not saves.checkpoint.cleared and boss_reward_for.is_valid():
 		var room_data := campaign.room()
 		if room_data.encounter_type == "boss":
-			var amount: int = boss_reward_for.call(room_data.room_id, biome)
+			var amount: int = boss_reward_for.call(room_data.room_id, reward_depth())
 			saves.claim_reward(saves.checkpoint.run_id, "boss/" + room_data.room_id, amount)
 	if hp <= 0 or won:
 		var result := "victory" if won else "death"

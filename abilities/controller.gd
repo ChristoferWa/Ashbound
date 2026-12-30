@@ -1,7 +1,7 @@
 extends RefCounted
 
 const Catalog = preload("catalog.gd")
-const BOSS_KINDS := [3, 6, 9, 12]
+const BOSS_KINDS := preload("res://bosses/expansion_090/classification.gd").ALL
 const WINDUP := 0.48
 const FLIGHT := 0.34
 const JUMP_RANGE := 116.0

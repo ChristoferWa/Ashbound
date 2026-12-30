@@ -184,7 +184,8 @@ func _capture(host, id: String, p: Dictionary) -> bool:
 	for enemy in host.enemies:
 		if not cleared and enemy.hp < enemy.max_hp:
 			return false
-		Ledger.encounter(run_stats, enemy.kind)
+		if not enemy.has("summoner"):
+			Ledger.encounter(run_stats, enemy.kind)
 	for item in [host.gear.current(0), host.gear.current(1)] + host.gear.carried() + host.field.run.bag:
 		Ledger.discover(run_stats, item)
 	var permanent := p.duplicate(true)

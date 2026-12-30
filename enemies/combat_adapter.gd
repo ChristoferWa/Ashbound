@@ -1,5 +1,6 @@
 extends "res://main.gd"
 
+const BossKinds = preload("res://bosses/expansion_090/classification.gd")
 const BRAINS := [
 	preload("res://enemies/hollow_guard.gd"),
 	preload("res://enemies/ash_archer.gd"),
@@ -22,15 +23,31 @@ func _simulate(delta: float) -> void:
 	if hp <= 0 or won:
 		return
 	for enemy in enemies:
+		if enemy.has("summoner") and enemies[enemy.summoner].hp <= 0:
+			enemy.hp = 0
+			continue
 		var step := delta
 		if has_method("relic_enemy_speed"):
 			step *= float(call("relic_enemy_speed",enemy))
 		if enemy.has("chill") and enemy.brain.state == enemy.brain.State.APPROACH:
-			var slow := .90 if enemy.kind in [3, 6, 9, 12] else .80
+			var slow := .90 if BossKinds.is_boss(enemy.kind) else .80
 			step = minf(step, delta * slow)
+		if BossKinds.IDS.has(enemy.kind):
+			step = clampf(step, delta*.80, delta)
 		enemy.brain.tick(self, enemy, step)
 		if hp <= 0:
 			break
+
+	# Materialize attendants only after iteration. Keep indices stable for relics.
+	for i in enemies.size():
+		var owner_enemy := enemies[i]
+		if owner_enemy.erase("call_guard") and owner_enemy.hp > 0:
+			spawn(clampf(owner_enemy.x-owner_enemy.dir*65,30,WIDTH-30),0)
+			visuals.append(EnemyVisual.new(0))
+			var guard := enemies.back() as Dictionary
+			guard.summoner = i
+			guard.hp = 24
+			guard.max_hp = 24
 
 func _draw() -> void:
 	super._draw()

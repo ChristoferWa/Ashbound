@@ -149,8 +149,10 @@ func bestiary() -> void:
 	var stats: Dictionary = service.profile.statistics.duplicate(true)
 	if service.has_checkpoint():
 		Ledger.merge(stats, service.run_stats, "active")
-	for kind in Ledger.SPECIES.size():
-		var id: String = Ledger.SPECIES[kind]
+	for kind in range(Ledger.SPECIES.size()) + Ledger.BossKinds.IDS.keys():
+		var id: String = Ledger.SPECIES[kind] if kind < Ledger.SPECIES.size() else Ledger.BossKinds.IDS[kind]
+		if kind in [40,44]:
+			_text(rows, "SOVEREIGNS" if kind == 40 else "MINIBOSSES")
 		if kind in [0,4,7,10]:
 			_text(rows, Registry.BIOMES[1 + int(kind >= 4) + int(kind >= 7) + int(kind >= 10)].name.to_upper())
 		_text(rows, "    %s   ·   %d" % [id.capitalize(), stats.bestiary[id]] if stats.bestiary.has(id) else "    Undiscovered")

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const BossKinds = preload("res://bosses/expansion_090/classification.gd")
 const SPECIES := ["hollow_guard", "ash_archer", "ash_stalker", "executioner",
 	"blight_rat", "gutter_toad", "cistern_hydra", "cinder_wolf", "coalwing",
 	"briar_stag", "oathless_knight", "bone_caller", "sepulchral_king"]
@@ -34,12 +35,14 @@ static func valid(data) -> bool:
 
 
 static func encounter(data: Dictionary, kind: int, killed := false, elite := false) -> void:
-	var id: String = SPECIES[kind]
+	if not BossKinds.IDS.has(kind) and (kind < 0 or kind >= SPECIES.size()):
+		return
+	var id: String = BossKinds.IDS[kind] if BossKinds.IDS.has(kind) else SPECIES[kind]
 	data.bestiary[id] = data.bestiary.get(id, 0) + int(killed)
 	if killed:
 		data.enemies_defeated += 1
 		data.elite_kills += int(elite)
-		data.bosses_defeated += int(kind in [3, 6, 9, 12])
+		data.bosses_defeated += int(BossKinds.is_major(kind))
 
 
 static func discover(data: Dictionary, item, used := false) -> void:

@@ -17,6 +17,11 @@ static func resolve(game, reach: float, base_damage: int, slam: bool) -> void:
 		var damage := base_damage
 		if not slam and game.equipped == Weapons.HALBERD and forward < 46:
 			damage = roundi(base_damage * .60)
+		var expansion: bool = preload("res://bosses/expansion_090/classification.gd").IDS.has(enemy.kind)
+		if enemy.kind == 41 and enemy.brain.state == enemy.brain.State.RECOVER:
+			damage = roundi(damage * 1.25)
+		if expansion:
+			push = 0
 		if game.has_method("build_impact"):
 			damage = game.build_impact(enemy, damage, slam)
 		if game.has_method("relic_impact"):
@@ -30,5 +35,5 @@ static func resolve(game, reach: float, base_damage: int, slam: bool) -> void:
 		game.burst(Vector2(enemy.x, game.GROUND - 30), Color("#f0c77e"))
 		game.shake = 5 if damage >= 30 else 3
 		game.freeze = .055 if damage >= 30 else .025
-		if enemy.hp <= 0:
+		if enemy.hp <= 0 and not enemy.has("summoner"):
 			game.spawn_drop(enemy.x)
