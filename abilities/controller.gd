@@ -3,11 +3,7 @@ extends RefCounted
 const EnemyKinds = preload("res://enemies/expansion_090/kinds.gd")
 
 const Catalog = preload("catalog.gd")
-<<<<<<< 4
-======= 2
-======= 3
 const BOSS_KINDS := preload("res://bosses/expansion_090/classification.gd").ALL
->>>>>>>
 const WINDUP := 0.48
 const FLIGHT := 0.34
 const JUMP_RANGE := 116.0
