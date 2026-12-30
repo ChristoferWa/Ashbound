@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Ability = preload("res://abilities/controller.gd")
 const Items = preload("items.gd")
 const Economy = preload("economy.gd")
 const World = preload("res://world/run.gd")
@@ -28,6 +29,8 @@ static func capture(host, run_id: String, stats: Dictionary, temporary: Dictiona
 		data.inventory.append(codec.encode(item))
 	for drop in host.drops:
 		data.drops.append({"x": float(drop.x), "item": codec.encode(drop.item)})
+	if host.get("ability") and host.ability.locked:
+		data.ability = host.ability.serialize()
 	data.economy = Economy.capture(host.field.run, codec)
 	return data
 
@@ -39,6 +42,9 @@ static func prepare(data) -> Dictionary:
 	validation_error = ""
 	if not data is Dictionary or not data.get("run_id") is String or data.run_id.is_empty():
 		validation_error = "run identity"
+		return {}
+	if data.has("ability") and not Ability.valid_state(data.ability):
+		validation_error = "ability"
 		return {}
 	for key in ["seed", "time", "current", "biome", "hp"]:
 		if not data.get(key) is int:
@@ -107,6 +113,9 @@ static func host_weapon_index(item) -> int:
 
 
 static func apply(host, data: Dictionary, prepared: Dictionary) -> void:
+	if host.get("ability"):
+		host.ability = Ability.new()
+		host.ability.restore(data.get("ability", {"character":"vanguard", "id":"shield_bash", "cooldown":0, "buff":0}))
 	host.start_run(data.seed)
 	var world: World = host.campaign
 	for node in data.history.slice(1):

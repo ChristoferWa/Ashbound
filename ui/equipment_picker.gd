@@ -50,6 +50,10 @@ func _preview(index: int) -> void:
 	var item := _offers[index]
 	var old := _equipment.current(item.slot)
 	_details.text = "Current: " + (old.label() if old else "Empty")
+	if old and not old.affixes.is_empty():
+		_details.text += old.comparison_suffix()
+	for id in item.affixes:
+		_details.text += "\n" + Item.EFFECTS[id]
 	var delta := _equipment.compare(item)
 	for key in delta:
 		_details.text += "\n%s  %.2f  (%+.2f)" % [key.capitalize(), item.stat(key), delta[key]]

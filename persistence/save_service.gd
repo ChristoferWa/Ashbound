@@ -1,5 +1,6 @@
 extends Node
 
+const Characters = preload("res://characters/service.gd")
 const Store = preload("store.gd")
 const Checkpoint = preload("checkpoint.gd")
 const Ledger = preload("res://statistics/ledger.gd")
@@ -99,19 +100,20 @@ func load_profile() -> bool:
 	return true
 
 
-func _commit(p: Dictionary, run: Dictionary) -> bool:
+func _commit(p: Dictionary, run: Dictionary, sync_services := true) -> bool:
 	if not _ready_to_save:
 		return false
 	var data := {"version": VERSION, "profile": p.duplicate(true), "run": run.duplicate(true)}
-	if progression:
+	if sync_services and progression:
 		data.profile.progression = progression.serialize_profile()
 		if data.profile.progression.has("balance"):
 			data.profile.ash_shards = data.profile.progression.balance
-	if relics:
+	if sync_services and relics:
 		data.profile.relics = relics.serialize_profile()
 	if not _valid(data):
 		warning.emit("Invalid snapshot. Previous save retained." + (" (" + Checkpoint.validation_error + ")" if not Checkpoint.validation_error.is_empty() else ""))
 		return false
+	Characters.record_unlocks(data.profile)
 	var saved := store.commit(data)
 	if not store.message.is_empty():
 		warning.emit(store.message)
@@ -121,8 +123,32 @@ func _commit(p: Dictionary, run: Dictionary) -> bool:
 	return saved
 
 
+# Record only the cast cost. Never promote live combat to a room checkpoint.
+func reserve_ability(state: Dictionary) -> bool:
+	if not has_checkpoint():
+		return false
+	if checkpoint.has("ability") and checkpoint.ability.id != state.get("id"):
+		return false
+	var snapshot := checkpoint.duplicate(true)
+	snapshot.ability = state
+	return _commit(profile, snapshot)
+
+
 func save_profile() -> bool:
 	return _commit(profile, checkpoint)
+
+
+# A roster choice must preserve the saved progression and relic payloads exactly.
+func select_character(id: String) -> bool:
+	if not _ready_to_save:
+		return false
+	var roster := Characters.new()
+	roster.read_profile(profile)
+	if not roster.choose(id, has_checkpoint()):
+		return false
+	var candidate := profile.duplicate(true)
+	candidate.characters = roster.serialize()
+	return _commit(candidate, {}, false)
 
 
 func has_checkpoint() -> bool:

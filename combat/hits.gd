@@ -17,6 +17,8 @@ static func resolve(game, reach: float, base_damage: int, slam: bool) -> void:
 		var damage := base_damage
 		if not slam and game.equipped == Weapons.HALBERD and forward < 46:
 			damage = roundi(base_damage * .60)
+		if game.has_method("build_impact"):
+			damage = game.build_impact(enemy, damage, slam)
 		if game.has_method("relic_impact"):
 			damage = game.relic_impact(enemy,damage)
 		enemy.hp -= damage

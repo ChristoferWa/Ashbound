@@ -167,7 +167,11 @@ func _select(item: Item) -> void:
 	var color: String = Accents.COLORS[item.rarity].to_html(false)
 	var lines := PackedStringArray(["[color=#%s]%s[/color]" % [color, item.label()]])
 	if not worn:
-		lines.append("vs " + gear.current(item.slot).label())
+		var old = gear.current(item.slot)
+		lines.append("vs " + old.label())
+		for key in old.affixes:
+			if key not in item.affixes and key not in gear.current(1 - item.slot).affixes:
+				lines.append("[color=#f8ac92]Lose " + Item.EFFECTS[key].get_slice(" · ", 0) + "[/color]")
 	var differences = gear.compare(item)
 	for key in differences:
 		var text := "%s  %.2f" % [key.capitalize(), item.stat(key)]
@@ -180,7 +184,8 @@ func _select(item: Item) -> void:
 		lines.append("  %+.2f %s" % [item.modifiers[key], key])
 	for effect in item.affixes:
 		lines.append(Item.EFFECTS[effect])
-	var stats = gear.stats(game.hp, game.effects.riposte)
+	var build = game.effects.build
+	var stats = gear.stats(game.hp, game.effects.riposte, build.speed_factor())
 	lines.append("[color=#f6cf8a]ACTIVE BUILD[/color]")
 	lines.append("%.1f damage   %.2f/s   %.0f reach" % [stats.damage, stats.speed, stats.reach])
 	lines.append("%.0f%% block   %+.1f%% mobility" % [stats.block, stats.mobility])
@@ -189,6 +194,13 @@ func _select(item: Item) -> void:
 			lines.append(Item.EFFECTS[effect])
 	if game.hp <= 35 and "fury" in gear.active_effects():
 		lines.append("Fury active")
+	if build.charges:
+		lines.append("Static Charge  %d/3" % build.charges)
+	if build.embers:
+		lines.append("Ember Strike  %d/3" % build.embers)
+	for key in ["counterforce", "momentum"]:
+		if not build.ready(key):
+			lines.append("%s  %.1fs" % [key.capitalize(), build.timers[key]])
 	if game.effects.riposte > 0:
 		lines.append("Riposte  %.1fs" % game.effects.riposte)
 	if game.effects.charged:

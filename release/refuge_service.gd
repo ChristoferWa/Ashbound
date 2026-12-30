@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Selection = preload("res://characters/selection.gd")
 const Account = preload("res://progression/service.gd")
 const Relics = preload("res://relics/service.gd")
 var account: Account
@@ -38,6 +39,7 @@ func snapshot() -> Dictionary:
 		var owned := relics.owns(id)
 		var picked: bool = id in relics.selected
 		result.relic_keeper.append({"id":"relic/"+id,"title":r.get("name",id.capitalize()),"detail":("Equipped" if picked else ("Select" if owned else "%d shards" % r.cost)),"enabled":available and not saves.has_checkpoint() and (picked or (owned and relics.selected.size()<relics.capacity()) or (not owned and account.balance()>=r.cost))})
+	result.characters = Selection.snapshot(saves.profile, not available or saves.has_checkpoint())
 	var stats: Dictionary = saves.profile.get("statistics",{})
 	for key in stats:
 		if stats[key] is int:
@@ -57,6 +59,10 @@ func perform(_npc: String,id: String) -> String:
 		return "Run abandoned" if saves.clear_checkpoint() else "Could not save"
 	if saves.has_checkpoint():
 		return "Finish or abandon the current run first."
+	if id.begins_with("character/"):
+		if not saves.select_character(id.trim_prefix("character/")):
+			return "Character unavailable or save failed."
+		return "Character selected"
 	if id.begins_with("relic/"):
 		var key := id.trim_prefix("relic/")
 		if not relics.owns(key):

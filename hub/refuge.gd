@@ -1,12 +1,14 @@
 extends "res://main.gd"
 
 signal start_run_requested
+signal training_requested
 signal resume_run_requested
 signal npc_interaction_requested(npc_id: String)
 
 const IDS := ["blacksmith", "alchemist", "relic_keeper", "archivist", "gatekeeper"]
 const HINTS := ["Weapons & shields", "Healing flask", "Passive relics", "Discoveries & records", "Begin or continue"]
 const Hall = preload("res://hub/hall.gd")
+var ability_picker
 var service
 var active := ""
 var state: Dictionary
@@ -34,6 +36,10 @@ func reflow() -> void:
 
 func refresh() -> void:
 	state = service.snapshot()
+	if ability_picker and state.has("characters"):
+		ability_picker.set_character(state.characters.get("id", "vanguard"))
+	if is_instance_valid(player_visual) and player_visual.has_method("select_character") and ability_picker:
+		player_visual.select_character(ability_picker.character)
 	$Hall.decorate(state.decor)
 	$Interface/Notice.text = "PREVIEW   ·   Changes are temporary" if state.preview else state.balance
 
@@ -98,17 +104,38 @@ func talk() -> void:
 	show_panel("")
 
 func show_panel(message: String) -> void:
+	if active == "characters":
+		var hint := "Finish the saved run to change characters" if state.has_save else "Choose a character for your next run"
+		$Interface/Panel.present("Characters", hint, state.characters.rows, state, message)
+		return
 	var rows: Array = state.get(active, [])
 	if active == "gatekeeper":
 		rows = [{"id":"start", "title":"Begin a new run", "detail":"Depart", "enabled":true}]
 		if state.has_save:
 			rows.append({"id":"resume", "title":"Continue saved run", "detail":"Resume", "enabled":true})
+		if state.has("characters"):
+			rows.append({"id":"characters", "title":"Characters", "detail":state.characters.name, "enabled":true})
+		if ability_picker and not state.has_save:
+			rows.append_array(ability_picker.rows())
+	if active in ["blacksmith","gatekeeper"] and training_requested.has_connections():
+		rows = rows.duplicate()
+		rows.push_front({"id":"training","title":"The Trial Chamber","detail":"Practice","enabled":true})
 	$Interface/Panel.present(active.capitalize(), HINTS[IDS.find(active)], rows, state, message)
 
 func select(id: String) -> void:
+	if id == "training" and active in ["blacksmith","gatekeeper"]:
+		training_requested.emit()
+		return
 	if active == "":
 		return
 	if active == "gatekeeper":
+		if ability_picker and not state.has_save and ability_picker.cycle(id):
+			show_panel("")
+			return
+		if id == "characters" and state.has("characters"):
+			active = "characters"
+			show_panel("")
+			return
 		if id == "start":
 			start_run_requested.emit()
 		elif id == "resume" and state.has_save:
@@ -121,6 +148,10 @@ func select(id: String) -> void:
 	show_panel(message)
 
 func close_panel() -> void:
+	if active == "characters":
+		active = "gatekeeper"
+		show_panel("")
+		return
 	active = ""
 	$Interface/Panel.hide()
 	$Interface/Shade.hide()

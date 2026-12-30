@@ -4,6 +4,7 @@ const Pack = preload("res://inventory/pack.gd")
 const Effects = preload("res://items/effects.gd")
 const PanelUI = preload("res://ui/equipment_inventory.gd")
 var effects := Effects.new()
+var _contacts: Array[Dictionary] = []
 var inventory_ui := PanelUI.new()
 var biome := 1
 var _seeds := RandomNumberGenerator.new()
@@ -77,7 +78,10 @@ func perform(action: String) -> void:
 	if action == "loot" and hp > 0 and not won:
 		store_nearby()
 	else:
+		var rolling := dodge_time > 0
 		super.perform(action)
+		if action == "dodge" and not rolling and dodge_time > 0:
+			effects.build.dodge(gear.active_effects())
 
 
 # Only the explicit Equip button in Mobile/Comparison invokes this callback.
@@ -89,7 +93,7 @@ func equip_drop(drop: Dictionary) -> void:
 func _start_attack() -> void:
 	super._start_attack()
 	var item := gear.current(Item.Slot.WEAPON)
-	var stats := gear.stats(hp, effects.riposte)
+	var stats := gear.stats(hp, effects.riposte, effects.build.speed_factor())
 	# Normalize the opener to the resource card. Preserve the chain's relative
 	# windup, recovery, damage and extra reach on subsequent swings.
 	var opener: Vector4 = Weapons.CHAINS[equipped][0]
@@ -112,6 +116,13 @@ func hurt_player(amount: int) -> void:
 			call("relic_parry")
 
 
+# Record only genuine contacts. Parry pulses and delayed damage must not
+# enter the direct-hit or relic pipeline during a swing.
+func build_impact(enemy: Dictionary, damage: int, slam: bool) -> int:
+	_contacts.append(enemy)
+	return effects.build.impact(gear.active_effects(), enemy, damage, hp, slam)
+
+
 func _simulate(delta: float) -> void:
 	if freeze > 0 or hp <= 0 or won:
 		super._simulate(delta)
@@ -119,12 +130,7 @@ func _simulate(delta: float) -> void:
 	if has_method("relic_tick"):
 		call("relic_tick",delta)
 	effects.tick_status_effects(self, delta)
-	# The 0.5 resolver has no hit signal. Sample only possible impact frames,
-	# before secondary damage, so chain lightning cannot trigger itself.
-	var before: Array[int] = []
-	if plunging or (pending_hit and attack_time - delta <= move.y):
-		for enemy in enemies:
-			before.append(enemy.hp)
+	_contacts.clear()
 	var hall := room
 	var old_x := hero.x
 	var blocking := guarding and dodge_time <= 0
@@ -134,11 +140,8 @@ func _simulate(delta: float) -> void:
 	if blocking and guarding:
 		var shield := gear.current(Item.Slot.SHIELD)
 		hero.x = old_x + (hero.x - old_x) * (1.0 + shield.stat("mobility") / 100.0)
-	var targets: Array[Dictionary] = []
-	for i in before.size():
-		if enemies[i].hp < before[i]:
-			targets.append(enemies[i])
-	for target in targets:
-		effects.on_hit(self, target, true)
+	for i in _contacts.size():
+		effects.on_hit(self, _contacts[i], true, i == 0)
+	_contacts.clear()
 	if has_method("relic_finish_hits"):
 		call("relic_finish_hits")

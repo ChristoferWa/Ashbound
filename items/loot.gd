@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Builds = preload("res://builds/catalog.gd")
 const Arsenal = preload("res://arsenal/catalog.gd")
 const Item = preload("res://items/item.gd")
 static var catalog: Array[Item] = [
@@ -56,8 +57,6 @@ static func make_item(base: Item, tier: Item.Tier, heavy: bool, variant_index: i
 	item.rarity = tier
 	item.modifiers.clear()
 	item.affixes.clear()
-	var attacks := ["fire", "poison", "bleed", "lightning"]
-	var utility := ["riposte", "fury", "harvest"]
 	if tier == Item.Tier.LEGENDARY:
 		if item.slot == Item.Slot.SHIELD:
 			item.affixes.assign(["sanctuary", "riposte"])
@@ -66,11 +65,7 @@ static func make_item(base: Item, tier: Item.Tier, heavy: bool, variant_index: i
 		else:
 			item.affixes.assign(["lightning", "tempest"])
 	elif tier >= Item.Tier.RARE:
-		var pool := utility if item.slot == Item.Slot.SHIELD else attacks
-		item.affixes.append(pool[variant_index % pool.size()])
-		if tier == Item.Tier.EPIC:
-			var other := attacks if item.slot == Item.Slot.SHIELD else utility
-			item.affixes.append(other[(variant_index >> 8) % other.size()])
+		item.affixes.assign(Builds.roll(item.slot == Item.Slot.SHIELD, tier == Item.Tier.EPIC, variant_index))
 	if tier == Item.Tier.COMMON:
 		return item
 	if item.slot == Item.Slot.SHIELD:

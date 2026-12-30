@@ -21,6 +21,8 @@ func _ready() -> void:
 	show_refuge()
 
 func show_refuge() -> void:
+	if saves.get_parent() == null:
+		add_child(saves)
 	get_tree().paused = false
 	relics.end_run()
 	if is_instance_valid(current):
@@ -28,8 +30,12 @@ func show_refuge() -> void:
 		current.queue_free()
 	current = load("res://hub/refuge.tscn").instantiate()
 	current.service = adapter
+	current.ability_picker = preload("res://abilities/picker.gd").new()
+	current.ability_picker.set_character(_selected_character())
+	_replace_visual(current, _selected_character())
 	current.start_run_requested.connect(_request_new)
 	current.resume_run_requested.connect(_request_resume)
+	current.training_requested.connect(open_training, CONNECT_DEFERRED)
 	add_child(current)
 
 func _request_new() -> void:
@@ -56,6 +62,9 @@ func _open_campaign(resume_run: bool) -> void:
 		current.show_panel("Campaign script failed to load.")
 		return
 	var refuge := current
+	_replace_visual(candidate, _selected_character())
+	if not resume_run:
+		candidate.ability.select(_selected_character(), refuge.ability_picker.selected)
 	candidate.external_save = saves
 	candidate.progression_service = account
 	candidate.relic_service = relics
@@ -84,3 +93,33 @@ func _discover(snapshot: Dictionary) -> void:
 	saves.profile.arsenal_discoveries = snapshot.get("discoveries",[])
 	if not saves.save_profile():
 		adapter.available = false
+
+func open_training() -> void:
+	if not is_instance_valid(current) or not current.has_signal("training_requested"):
+		return
+	var session = load("res://training/chamber.tscn").instantiate()
+	session.return_requested.connect(show_refuge, CONNECT_DEFERRED | CONNECT_ONE_SHOT)
+	remove_child(current)
+	current.queue_free()
+	# Keep application-pause autosaves out of the isolated session.
+	remove_child(saves)
+	current = session
+	add_child(current)
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(saves) and saves.get_parent() == null:
+		saves.free()
+
+func _selected_character() -> String:
+	var roster = preload("res://characters/service.gd").new()
+	roster.read_profile(saves.profile)
+	return roster.selected_id()
+
+func _replace_visual(game: Node, id: String) -> void:
+	var old = game.get_node("PlayerVisual")
+	var view = load("res://visuals/characters/controller.tscn").instantiate()
+	view.name = "PlayerVisual"
+	view.character_id = id
+	old.replace_by(view)
+	old.free()

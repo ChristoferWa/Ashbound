@@ -9,7 +9,11 @@ var external_save: Service
 const RunFlask = preload("res://progression/run_flask.gd")
 var saves: Service
 var archive := Archivist.new()
+var character := preload("res://characters/runtime.gd").new()
 var playing := false
+const Ability = preload("res://abilities/controller.gd")
+var ability := Ability.new()
+
 var elapsed_fraction := 0.0
 var reward_for: Callable
 var boss_reward_for: Callable
@@ -18,8 +22,19 @@ var relic_service
 var _last_transaction := []
 
 
+func use_ability() -> bool:
+	return ability.activate(self, saves.reserve_ability)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.physical_keycode == KEY_Q and event.pressed and not event.echo:
+		use_ability()
+		return
+	super._input(event)
+
+
 func _ready() -> void:
 	super._ready()
+	preload("res://abilities/effects.gd").new().mount(self)
 	saves = external_save
 	if not saves:
 		saves = Service.new(save_directory)
@@ -83,7 +98,14 @@ func _stop() -> void:
 func _new_run() -> void:
 	if saves.has_checkpoint():
 		return
+	character.bind(saves.profile)
+	if ability.locked:
+		ability = Ability.new()
+	if ability.selected == "" or ability.character != character.id():
+		ability.select(character.id(), preload("res://abilities/catalog.gd").LOADOUTS[character.id()][0])
+	ability.begin()
 	super.reset_game()
+	character.equip_start(gear)
 	if relic_service and relic_service.has_method("begin_run"):
 		if external_save:
 			relic_service.sync_progression(progression)
@@ -103,6 +125,7 @@ func _continue() -> void:
 	if external_save:
 		relic_service.sync_progression(progression)
 	if saves.restore_checkpoint(self, saves.checkpoint):
+		character.bind(saves.profile)
 		if external_save:
 			field.run.relic_service = relic_service
 		_play()
@@ -157,6 +180,7 @@ func _notification(what: int) -> void:
 
 func _start_attack() -> void:
 	super._start_attack()
+	ability.modify_attack(self)
 	if playing:
 		Ledger.discover(saves.run_stats, gear.current(0), true)
 
@@ -164,7 +188,7 @@ func _start_attack() -> void:
 func hurt_player(amount: int) -> void:
 	var before := hp
 	var perfect := parry > 0 and invulnerable <= 0
-	super.hurt_player(amount)
+	super.hurt_player(ability.incoming(amount))
 	if playing:
 		saves.run_stats.damage_taken += maxi(0, before - hp)
 		saves.run_stats.perfect_parries += int(perfect and parry == 0)
@@ -180,6 +204,7 @@ func _simulate(delta: float) -> void:
 	var before: Array[int] = []
 	for enemy in enemies:
 		before.append(enemy.hp)
+	ability.update(self, delta)
 	super._simulate(delta)
 	for i in enemies.size():
 		var enemy: Dictionary = enemies[i]
@@ -225,16 +250,12 @@ func _relic_id(enemy: Dictionary) -> String:
 	return ""
 
 func relic_impact(enemy: Dictionary, damage: int) -> int:
-	if not external_save or not relic_service.running():
-		return damage
-	var id := _relic_id(enemy)
-	var context := RelicAdapter.impact(_relic_index(),id,hp)
-	var modified: Dictionary = relic_service.modify_attack({"damage":damage},context)
-	var hit := roundi(modified.damage)
-	context.damage = hit
-	relic_receipts[id] = relic_service.commit_hit(context)
-	context.lethal = enemy.hp <= hit
-	relic_receipts[id].lethal = context.lethal
+	damage = character.impact(enemy, damage, hp)
+	var hit := damage
+	if external_save and relic_service.running():
+		hit = _relic_hit(enemy, damage)
+	if enemy.hp > hit and not aerial and not plunging:
+		character.apply_status(enemy, combo, effects)
 	return hit
 
 func relic_arc(target: Dictionary, other: Dictionary) -> void:
@@ -262,18 +283,21 @@ func relic_tick(delta: float) -> void:
 		RelicAdapter.apply_secondary(_relic_index(),relic_service.tick(delta))
 
 func relic_parry() -> void:
+	cooldown = character.parry_cooldown(cooldown)
 	if external_save:
 		relic_service.on_parry({"perfect":true})
 
 func relic_damage(amount: int, blocked: bool) -> int:
+	amount = character.incoming(amount, hp, blocked)
 	if external_save:
 		return relic_service.on_damage({"hp":hp,"maximum":100,"damage":amount,"blocked":blocked})
 	return amount
 
 func relic_dodge(seconds: float) -> float:
+	seconds = character.dodge_cooldown(seconds)
 	return relic_service.dodge_cooldown(seconds) if external_save else seconds
 
 func relic_enemy_speed(enemy: Dictionary) -> float:
 	if external_save and enemy.brain.state == enemy.brain.State.APPROACH:
-		return relic_service.speed_factor(_relic_id(enemy))
-	return 1.0
+		return ability.speed_factor(enemy) * relic_service.speed_factor(_relic_id(enemy))
+	return ability.speed_factor(enemy)

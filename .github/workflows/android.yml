@@ -78,6 +78,13 @@ jobs:
           set -o pipefail
           XDG_DATA_HOME="$(mktemp -d)" timeout 30 godot --headless --path . -s release/test_departure.gd 2>&1 | tee /tmp/departure.log
           if grep -E 'SCRIPT ERROR|Parse Error|Gatekeeper departure failed' /tmp/departure.log; then exit 1; fi
+      - name: Validate expansion modules
+        run: |
+          set -o pipefail
+          for suite in characters/test_characters.gd abilities/test_abilities.gd builds/test_builds.gd builds/test_interactions.gd training/test_chamber.gd visuals/characters/test_characters.gd; do
+            XDG_DATA_HOME="$(mktemp -d)" timeout 90 godot --headless --path . -s "$suite" 2>&1 | tee /tmp/expansion.log
+            if grep -E 'SCRIPT ERROR|Parse Error' /tmp/expansion.log; then exit 1; fi
+          done
       - name: Export APK
         run: |
           mkdir -p build

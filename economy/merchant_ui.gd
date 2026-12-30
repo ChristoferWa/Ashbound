@@ -11,7 +11,7 @@ var _biome: int
 var _selected := 0
 var _rows: Array[Button] = []
 var _wallet := Label.new()
-var _details := Label.new()
+var _details: RichTextLabel
 var _buy: Button
 var _panel := PanelContainer.new()
 var _owns_pause := false
@@ -52,9 +52,10 @@ func _ready() -> void:
 	var comparison := VBoxContainer.new()
 	columns.add_child(comparison)
 	comparison.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_details = RichTextLabel.new()
 	_details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_details.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_details.add_theme_font_size_override("font_size", 14)
+	_details.add_theme_font_size_override("normal_font_size", 14)
 	comparison.add_child(_details)
 	_buy = _button(comparison, "")
 	_buy.pressed.connect(_purchase)
@@ -104,13 +105,18 @@ func _show_offer(index: int) -> void:
 			var diff := _equipment.compare(row.item)
 			for key in diff:
 				_details.text += "\n%s  %.2f   (%+.2f)" % [key.capitalize(), row.item.stat(key), diff[key]]
-			_details.text += "\n\nGoes to your bag."
+			for id in row.item.affixes:
+				_details.text += "\n" + Equipment.Item.EFFECTS[id]
+			if old and not old.affixes.is_empty():
+				_details.text += "\nWorn effects: " + old.affix_names()
+			_details.text += "\nGoes to your bag."
 		"refill":
 			_details.text = "Restore one flask charge.\nOne refill per merchant."
 			usable = _run.flask.charges < 2 and _run.flask.remaining <= 0
 		"ward":
 			_details.text = "Absorb up to 12 damage on the next hit. Wards do not stack."
 			usable = not _run.ward
+	_details.scroll_to_line(0)
 	_buy.disabled = row.sold or not usable or row.price > _run.gold
 	_buy.text = "Buy   ·   %d gold" % row.price
 	if row.sold:
