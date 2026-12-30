@@ -121,6 +121,17 @@ func _commit(p: Dictionary, run: Dictionary) -> bool:
 	return saved
 
 
+# Record only the cast cost. Never promote live combat to a room checkpoint.
+func reserve_ability(state: Dictionary) -> bool:
+	if not has_checkpoint():
+		return false
+	if checkpoint.has("ability") and checkpoint.ability.id != state.get("id"):
+		return false
+	var snapshot := checkpoint.duplicate(true)
+	snapshot.ability = state
+	return _commit(profile, snapshot)
+
+
 func save_profile() -> bool:
 	return _commit(profile, checkpoint)
 

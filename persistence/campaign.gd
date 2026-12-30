@@ -10,6 +10,9 @@ const RunFlask = preload("res://progression/run_flask.gd")
 var saves: Service
 var archive := Archivist.new()
 var playing := false
+const Ability = preload("res://abilities/controller.gd")
+var ability := Ability.new()
+
 var elapsed_fraction := 0.0
 var reward_for: Callable
 var boss_reward_for: Callable
@@ -18,8 +21,19 @@ var relic_service
 var _last_transaction := []
 
 
+func use_ability() -> bool:
+	return ability.activate(self, saves.reserve_ability)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.physical_keycode == KEY_Q and event.pressed and not event.echo:
+		use_ability()
+		return
+	super._input(event)
+
+
 func _ready() -> void:
 	super._ready()
+	preload("res://abilities/effects.gd").new().mount(self)
 	saves = external_save
 	if not saves:
 		saves = Service.new(save_directory)
@@ -83,6 +97,11 @@ func _stop() -> void:
 func _new_run() -> void:
 	if saves.has_checkpoint():
 		return
+	if ability.locked:
+		ability = Ability.new()
+	if ability.selected == "":
+		ability.select("vanguard", "shield_bash")
+	ability.begin()
 	super.reset_game()
 	if relic_service and relic_service.has_method("begin_run"):
 		if external_save:
@@ -157,6 +176,7 @@ func _notification(what: int) -> void:
 
 func _start_attack() -> void:
 	super._start_attack()
+	ability.modify_attack(self)
 	if playing:
 		Ledger.discover(saves.run_stats, gear.current(0), true)
 
@@ -164,7 +184,7 @@ func _start_attack() -> void:
 func hurt_player(amount: int) -> void:
 	var before := hp
 	var perfect := parry > 0 and invulnerable <= 0
-	super.hurt_player(amount)
+	super.hurt_player(ability.incoming(amount))
 	if playing:
 		saves.run_stats.damage_taken += maxi(0, before - hp)
 		saves.run_stats.perfect_parries += int(perfect and parry == 0)
@@ -180,6 +200,7 @@ func _simulate(delta: float) -> void:
 	var before: Array[int] = []
 	for enemy in enemies:
 		before.append(enemy.hp)
+	ability.update(self, delta)
 	super._simulate(delta)
 	for i in enemies.size():
 		var enemy: Dictionary = enemies[i]
@@ -275,5 +296,5 @@ func relic_dodge(seconds: float) -> float:
 
 func relic_enemy_speed(enemy: Dictionary) -> float:
 	if external_save and enemy.brain.state == enemy.brain.State.APPROACH:
-		return relic_service.speed_factor(_relic_id(enemy))
-	return 1.0
+		return ability.speed_factor(enemy) * relic_service.speed_factor(_relic_id(enemy))
+	return ability.speed_factor(enemy)

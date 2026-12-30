@@ -7,6 +7,7 @@ signal npc_interaction_requested(npc_id: String)
 const IDS := ["blacksmith", "alchemist", "relic_keeper", "archivist", "gatekeeper"]
 const HINTS := ["Weapons & shields", "Healing flask", "Passive relics", "Discoveries & records", "Begin or continue"]
 const Hall = preload("res://hub/hall.gd")
+var ability_picker
 var service
 var active := ""
 var state: Dictionary
@@ -101,6 +102,8 @@ func show_panel(message: String) -> void:
 	var rows: Array = state.get(active, [])
 	if active == "gatekeeper":
 		rows = [{"id":"start", "title":"Begin a new run", "detail":"Depart", "enabled":true}]
+		if ability_picker and not state.has_save:
+			rows = ability_picker.rows() + rows
 		if state.has_save:
 			rows.append({"id":"resume", "title":"Continue saved run", "detail":"Resume", "enabled":true})
 	$Interface/Panel.present(active.capitalize(), HINTS[IDS.find(active)], rows, state, message)
@@ -109,6 +112,9 @@ func select(id: String) -> void:
 	if active == "":
 		return
 	if active == "gatekeeper":
+		if ability_picker and not state.has_save and ability_picker.cycle(id):
+			show_panel("Tap a row to cycle your loadout")
+			return
 		if id == "start":
 			start_run_requested.emit()
 		elif id == "resume" and state.has_save:

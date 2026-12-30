@@ -28,6 +28,7 @@ func show_refuge() -> void:
 		current.queue_free()
 	current = load("res://hub/refuge.tscn").instantiate()
 	current.service = adapter
+	current.ability_picker = preload("res://abilities/picker.gd").new()
 	current.start_run_requested.connect(_request_new)
 	current.resume_run_requested.connect(_request_resume)
 	add_child(current)
@@ -56,6 +57,8 @@ func _open_campaign(resume_run: bool) -> void:
 		current.show_panel("Campaign script failed to load.")
 		return
 	var refuge := current
+	if not resume_run:
+		candidate.ability.select(refuge.ability_picker.character, refuge.ability_picker.selected)
 	candidate.external_save = saves
 	candidate.progression_service = account
 	candidate.relic_service = relics
