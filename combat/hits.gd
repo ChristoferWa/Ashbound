@@ -15,11 +15,11 @@ static func resolve(game, reach: float, base_damage: int, slam: bool, height := 
 		var forward: float = dx * game.facing
 		if enemy.hp <= 0 or absf(dx) > reach or (not slam and forward < -behind):
 			continue
-		var feet_y: float = enemy.get("y", game.GROUND)
+		var feet_y: float = enemy.get("floor_y", enemy.get("y", game.GROUND))
 		if absf(game.hero.y - feet_y) > (35.0 if slam else height):
 			continue
 		var boss := EnemyKinds.is_boss(enemy.kind)
-		var floor_y: float = enemy.get("floor_y", game.GROUND)
+		var floor_y: float = feet_y
 		var vertical: float = floor_y - game.hero.y
 		if (slam and absf(vertical) > 12) or vertical < -35 or vertical > (78 if game.aerial else 58):
 			continue
@@ -45,14 +45,8 @@ static func resolve(game, reach: float, base_damage: int, slam: bool, height := 
 		if not slam and game.equipped == Weapons.RAPIER:
 			enemy.hurt *= .40
 			push *= .25
-<<<<<<< 29
-======= 2
-		enemy.x = clampf(enemy.x + push * (8 if boss else 16), 30, game.WIDTH - 30)
-		game.burst(Vector2(enemy.x, feet_y - 30), Color("#f0c77e"))
-======= 4
-		enemy.x = game.traversal.limit_x(Vector2(enemy.x, floor_y), enemy.x + push * (8 if enemy.kind == 3 else 16), 30)
+		enemy.x = game.traversal.limit_x(Vector2(enemy.x, floor_y), enemy.x + push * (8 if boss else 16), 30)
 		game.burst(Vector2(enemy.x, floor_y - 30), Color("#f0c77e"))
->>>>>>>
 		game.shake = 5 if damage >= 30 else 3
 		game.freeze = .055 if damage >= 30 else .025
 		if enemy.hp <= 0 and not enemy.has("summoner"):
