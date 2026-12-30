@@ -9,6 +9,7 @@ signal economy_requested(kind: String, position: Vector2, biome_id: int)
 signal routes_changed
 signal completed
 
+var exploration := {}
 var run_seed: int
 var graph := []
 var history := []
