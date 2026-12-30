@@ -258,6 +258,17 @@ func relic_impact(enemy: Dictionary, damage: int) -> int:
 		character.apply_status(enemy, combo, effects)
 	return hit
 
+func _relic_hit(enemy: Dictionary, damage: int) -> int:
+	var id := _relic_id(enemy)
+	var context := RelicAdapter.impact(_relic_index(),id,hp)
+	var modified: Dictionary = relic_service.modify_attack({"damage":damage},context)
+	var hit := roundi(modified.damage)
+	context.damage = hit
+	relic_receipts[id] = relic_service.commit_hit(context)
+	context.lethal = enemy.hp <= hit
+	relic_receipts[id].lethal = context.lethal
+	return hit
+
 func relic_arc(target: Dictionary, other: Dictionary) -> void:
 	var id := _relic_id(target)
 	if not relic_arcs.has(id) and other.hp > 0:
