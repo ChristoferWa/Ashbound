@@ -150,11 +150,18 @@ func campaign() -> void:
 	game.set_physics_process(false)
 	var checkpoint: Dictionary = game.saves.checkpoint.duplicate(true)
 	check(game.saves.restore_checkpoint(game,checkpoint),"legacy checkpoint")
-	var room: Dictionary = game.campaign.graph[0].room
-	room.enemies = [{kind=40,position=Vector2(350,300)}]
-	room.progression_depth = 2
-	game.load_room()
-	check(game.enemies[0].depth==2,"campaign depth")
+	# Reach a real seeded boss room rather than mutating the saved graph.
+	while game.campaign.room().encounter_type != "boss":
+		for enemy in game.enemies:
+			enemy.hp = 0
+		game._simulate(.016)
+		var routes: Array = game.campaign.routes()
+		if routes.is_empty():
+			check(false,"reachable boss")
+			game.free()
+			return
+		game._travel(routes.back())
+	check(game.enemies[0].kind == 40 and game.enemies[0].depth == game.reward_depth(),"campaign depth")
 	for kind in Registry.TABLE:
 		for owner in Catalog.LOADOUTS:
 			for id in Catalog.LOADOUTS[owner]:
