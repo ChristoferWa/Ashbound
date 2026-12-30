@@ -107,7 +107,7 @@ func on_hit(game, target: Dictionary, direct_drop_handled := false, first_contac
 
 
 func on_kill(game, enemy: Dictionary, drop_handled := false, allow_procs := true) -> void:
-	if enemy.hp > 0 or enemy.get("rewarded", false):
+	if enemy.hp > 0 or enemy.has("summoner") or enemy.get("rewarded", false):
 		return
 	enemy.rewarded = true
 	if not drop_handled:

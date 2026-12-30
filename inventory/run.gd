@@ -44,8 +44,12 @@ func _equipped(slot: Item.Slot, item: Item) -> void:
 		shield_id = Arsenal.shield_sprite(item)
 
 
+func reward_depth() -> int:
+	return biome
+
+
 func spawn_drop(x: float) -> void:
-	var item := loot.roll(biome)
+	var item := loot.roll(reward_depth())
 	drops.append({"x": x, "weapon": maxi(0, Weapons.NAMES.find(item.title)),
 		"rarity": item.rarity, "item": item})
 
@@ -140,6 +144,7 @@ func _simulate(delta: float) -> void:
 	if blocking and guarding:
 		var shield := gear.current(Item.Slot.SHIELD)
 		hero.x = old_x + (hero.x - old_x) * (1.0 + shield.stat("mobility") / 100.0)
+		hero.x = traversal.limit_x(Vector2(old_x, hero.y), hero.x)
 	for i in _contacts.size():
 		effects.on_hit(self, _contacts[i], true, i == 0)
 	_contacts.clear()

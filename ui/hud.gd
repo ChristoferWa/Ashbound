@@ -23,6 +23,7 @@ const LABELS := {"attack":"HIT", "jump":"JUMP", "loot":"LOOT", "parry":"PARRY", 
 @onready var game := get_parent() as Game
 
 func _physics_process(_delta: float) -> void:
+	position.y = -game.position.y
 	queue_redraw()
 
 func _text(center: Vector2, value: String, size: int, color: Color) -> void:
@@ -57,7 +58,7 @@ func _draw() -> void:
 	for i in range(1, 10):
 		draw_rect(Rect2(39 + roundf(i * 13.8), 10, 1, 11), INK)
 	_text(Vector2(202, 20), str(game.hp), 13, BONE)
-	var biome = game.get("biome")
+	var biome = game.reward_depth() if game.has_method("reward_depth") else game.get("biome")
 	_text(Vector2(320, 20), "ACT %d · 0.7.0" % (biome if biome != null else 1), 12, GOLD)
 	var tint := JADE if game.rarity else BONE
 	_glyph("attack", Vector2(447, 15), tint)

@@ -1,7 +1,9 @@
 extends RefCounted
 
+const EnemyKinds = preload("res://enemies/expansion_090/kinds.gd")
+
 const Catalog = preload("catalog.gd")
-const BOSS_KINDS := [3, 6, 9, 12]
+const BOSS_KINDS := preload("res://bosses/expansion_090/classification.gd").ALL
 const WINDUP := 0.48
 const FLIGHT := 0.34
 const JUMP_RANGE := 116.0
@@ -80,7 +82,10 @@ func can_activate(game) -> bool:
 func _destination(game) -> float:
 	# Current rooms have a continuous floor and one-way horizontal ledges.
 	# Maintain feet height and vertical velocity so base landing checks still run.
-	return clampf(game.hero.x + game.facing * spec.reach, 20, game.WIDTH - 20)
+	var target: float = game.hero.x + game.facing * spec.reach
+	if "traversal" in game:
+		return game.traversal.shadowstep(game.hero, target)
+	return clampf(target, 20, game.WIDTH - 20)
 
 func activate(game, reserve: Callable = Callable()) -> bool:
 	if not can_activate(game):
@@ -127,7 +132,7 @@ func modify_attack(game) -> void:
 func speed_factor(enemy: Dictionary) -> float:
 	if enemy.get("frost_seconds", 0.0) <= 0:
 		return 1.0
-	return 0.85 if enemy.kind in BOSS_KINDS else 0.5
+	return 0.85 if EnemyKinds.is_boss(enemy.kind) else 0.5
 
 # Tick within the combat ledger's damage sample and before normal weapon impacts.
 func update(game, delta: float) -> void:
@@ -171,12 +176,12 @@ func _point(enemy: Dictionary, game) -> Vector2:
 	var lift := 0.0
 	if enemy.kind >= 4:
 		lift = enemy.brain.lift
-	return Vector2(enemy.x, game.GROUND - lift)
+	return Vector2(enemy.x, enemy.get("floor_y", game.GROUND) - lift)
 
 func _hit(game, enemy: Dictionary, damage: int) -> void:
 	if enemy.hp <= 0:
 		return
-	var boss: bool = enemy.kind in BOSS_KINDS
+	var boss: bool = EnemyKinds.is_boss(enemy.kind)
 	enemy.hp -= roundi(damage * 0.65) if boss else damage
 	hits.append({"point":_point(enemy, game), "time":age})
 	if enemy.hp <= 0:
@@ -202,6 +207,8 @@ func _hit(game, enemy: Dictionary, damage: int) -> void:
 
 func _area(game) -> void:
 	for enemy in game.enemies:
+		if "traversal" in game and game.traversal.blocked(origin - Vector2(0, 22), _point(enemy, game) - Vector2(0, 22)):
+			continue
 		var offset := _point(enemy, game) - origin
 		if enemy.hp <= 0 or offset.length() > spec.reach:
 			continue
@@ -215,6 +222,8 @@ func _sweep(game) -> void:
 	var front: float = spec.reach * minf(age / FLIGHT, 1)
 	for i in game.enemies.size():
 		var enemy: Dictionary = game.enemies[i]
+		if "traversal" in game and game.traversal.blocked(origin - Vector2(0, 22), _point(enemy, game) - Vector2(0, 22)):
+			continue
 		var offset := _point(enemy, game) - origin
 		var distance := offset.x * direction
 		if i in _struck or enemy.hp <= 0 or distance < 0 or distance > spec.reach:
@@ -243,6 +252,8 @@ func _nearest(game, from: Vector2, radius: float) -> Dictionary:
 	var result := {}
 	for enemy in game.enemies:
 		if enemy.hp <= 0 or _struck.any(func(other): return is_same(enemy, other)):
+			continue
+		if "traversal" in game and game.traversal.blocked(from - Vector2(0, 22), _point(enemy, game) - Vector2(0, 22)):
 			continue
 		var distance := from.distance_to(_point(enemy, game))
 		if distance <= radius:

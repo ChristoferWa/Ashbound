@@ -33,6 +33,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _ready() -> void:
+	chamber = preload("res://exploration/chamber.gd").new()
+	chamber.mount(self)
 	super._ready()
 	preload("res://abilities/effects.gd").new().mount(self)
 	saves = external_save
@@ -144,7 +146,21 @@ func reset_game() -> void:
 			_open()
 
 
+func load_room() -> void:
+	super.load_room()
+	chamber.bind_room()
+
+func spawn_drop(x: float) -> void:
+	if not chamber.active:
+		super.spawn_drop(x)
+
+func _draw() -> void:
+	super._draw()
+	chamber.paint()
+
 func _travel(destination: int) -> void:
+	if chamber.active:
+		return
 	var old: int = campaign.current
 	super._travel(destination)
 	if old != campaign.current:
@@ -167,13 +183,13 @@ func _transaction() -> Array:
 
 # The market and inventory transact while physics is paused.
 func _check_transaction() -> void:
-	if playing and not archive.visible and cleared() and not won and hp > 0:
+	if playing and not chamber.active and not archive.visible and cleared() and not won and hp > 0:
 		if _last_transaction != _transaction():
 			_checkpoint()
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_PAUSED and playing and not archive.visible:
+	if what == NOTIFICATION_APPLICATION_PAUSED and playing and not chamber.active and not archive.visible:
 		if cleared() and hp > 0 and not won and _last_transaction != _transaction():
 			_checkpoint()
 
@@ -208,45 +224,56 @@ func _simulate(delta: float) -> void:
 	super._simulate(delta)
 	for i in enemies.size():
 		var enemy: Dictionary = enemies[i]
+		if i >= before.size() or enemy.has("summoner"):
+			continue
 		stats.damage_dealt += maxi(0, before[i] - maxi(0, enemy.hp))
 		if before[i] > 0 and enemy.hp <= 0:
 			var elite: bool = enemy.get("elite", false) or (i == 0 and campaign.room().encounter_type == "elite")
 			Ledger.encounter(stats, enemy.kind, true, elite)
 	if hp > 0 and cleared() and not saves.checkpoint.cleared and external_save:
 		var kind: String = campaign.room().encounter_type
-		if kind == "boss":
-			progression_service.on_boss_killed(saves.checkpoint.run_id,biome)
-			progression_service.on_biome_cleared(saves.checkpoint.run_id,biome)
+		if not enemies.is_empty() and Encounters.TABLE.has(enemies[0].kind):
+			Encounters.reward(progression_service,saves.checkpoint.run_id,campaign.room().room_id,enemies[0])
+		elif kind == "boss":
+			progression_service.on_boss_killed(saves.checkpoint.run_id,reward_depth())
+			progression_service.on_biome_cleared(saves.checkpoint.run_id,reward_depth())
 		elif kind == "elite":
-			progression_service.on_elite_killed(saves.checkpoint.run_id,biome)
+			progression_service.on_elite_killed(saves.checkpoint.run_id,reward_depth())
 	if hp > 0 and cleared() and not saves.checkpoint.cleared and boss_reward_for.is_valid():
 		var room_data := campaign.room()
 		if room_data.encounter_type == "boss":
-			var amount: int = boss_reward_for.call(room_data.room_id, biome)
+			var amount: int = boss_reward_for.call(room_data.room_id, reward_depth())
 			saves.claim_reward(saves.checkpoint.run_id, "boss/" + room_data.room_id, amount)
 	if hp <= 0 or won:
 		var result := "victory" if won else "death"
 		var award: int = reward_for.call(result, stats.duplicate(true)) if reward_for.is_valid() else 0
 		playing = false
+		chamber.banner.text = ""
+		chamber.enter.hide()
 		if external_save and won:
 			progression_service.on_run_completed(saves.checkpoint.run_id)
 		if not saves.settle(saves.checkpoint.run_id, result, award):
 			_open()
 	elif cleared() and not saves.checkpoint.cleared:
 		_checkpoint()
+	if playing and not get_tree().paused and freeze <= 0:
+		chamber.tick(delta)
 
 
 const RelicAdapter = preload("res://relics/adapter.gd")
 var relic_receipts := {}
 var relic_arcs := {}
 
+func _combat_room_id() -> String:
+	return chamber.wave_id if chamber.active else campaign.room().room_id
+
 func _relic_index() -> Dictionary:
-	return RelicAdapter.index_room(campaign.room().room_id,enemies)
+	return RelicAdapter.index_room(_combat_room_id(),enemies)
 
 func _relic_id(enemy: Dictionary) -> String:
 	for i in enemies.size():
 		if is_same(enemies[i],enemy):
-			return campaign.room().room_id+"/"+str(i)
+			return _combat_room_id()+"/"+str(i)
 	return ""
 
 func relic_impact(enemy: Dictionary, damage: int) -> int:

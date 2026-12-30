@@ -60,7 +60,7 @@ For immediate kill credit call `on_boss_killed(run_id, biome)` or
 `on_elite_killed(run_id, biome)` only for confirmed ranked deaths. The adapter
 also credits them at room resolution using identical IDs. For manual
 integration call `on_biome_cleared(run_id, biome)` after the boss receipt
-and `on_run_completed(run_id)` after all four bosses. Biomes are 1–4.
+and `on_run_completed(run_id)` after all four bosses. Pass progression depth 1–4 for these events. Use world.progression_depth() even for biome IDs 5–8.
 
 ## Stable unlocks
 
@@ -77,7 +77,7 @@ and `on_run_completed(run_id)` after all four bosses. Biomes are 1–4.
 discovery tier 0 and 0 passive slots. Always include all six existing
 weapon types. Append only new equipment with required tier ≤ discovery
 tier. Apply existing biome rarity restrictions independently. Legendary
-eligibility begins in biome 4. Relic consumers must cap equipped passives
+eligibility begins at progression depth 4. Relic consumers must cap equipped passives
 at the snapshot slot count. No modifier increases damage, armor or HP.
 
 ## Balance

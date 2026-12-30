@@ -63,6 +63,11 @@ func set_camera_x(offset: float) -> void:
 	for i in layers.size():
 		layers[i].position.x = -roundf(offset * SPEEDS[i])
 
+# Pin the sky to the viewport while walkable tiles stay in world space.
+func set_camera_y(offset: float) -> void:
+	for i in mini(3, layers.size()):
+		layers[i].position.y = roundf(offset * (1.0 - i * .24))
+
 func _process(delta: float) -> void:
 	elapsed += delta
 	var next := int(elapsed * 12)

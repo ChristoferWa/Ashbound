@@ -24,13 +24,15 @@ func _init(x: float, half_width: float, power: int, style: String, delay: float,
 func done() -> bool:
 	return age >= warning + duration
 
-func tick(game, delta: float) -> void:
+func tick(game, delta: float, base_y := INF) -> void:
 	if done():
 		return
 	age += delta
 	if age < warning or spent:
 		return
-	if absf(game.hero.x - center) <= radius and game.hero.y > game.GROUND - height:
+	if base_y == INF:
+		base_y = game.GROUND
+	if absf(game.hero.x - center) <= radius and game.hero.y > base_y - height and game.hero.y < base_y + 36:
 		spent = true
 		game.hurt_player(damage)
 

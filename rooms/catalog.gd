@@ -1,6 +1,10 @@
 extends RefCounted
 
-const NAMES := ["The Fallen Citadel", "The Hollow Sewers", "The Ashen Woods", "The Forgotten Crypt"]
+const NAMES := ["The Fallen Citadel", "The Hollow Sewers", "The Ashen Woods", "The Forgotten Crypt",
+	"The Frozen Bastion", "The Ember Depths", "The Forsaken Cathedral", "The Hollow Realm"]
+const KEYS := ["fallen_citadel", "hollow_sewers", "ashen_woods", "forgotten_crypt",
+	"frozen_bastion", "ember_depths", "forsaken_cathedral", "hollow_realm"]
+const Expansion = preload("res://rooms/expansion.gd")
 const KINDS := {"G": "hollow_guard", "A": "ash_archer", "S": "ash_stalker", "X": "executioner"}
 
 # Each row fixes the room ID, encounter, ledges [left, top, length],
@@ -50,12 +54,41 @@ const CRYPT := [
 	["last_judgment", "boss", [[160,245,145],[485,235,145],[810,245,145]], [["X",680],["G",390],["A",945]], [325,785]],
 ]
 const TABLES := [CITADEL, SEWERS, WOODS, CRYPT]
-const TRAPS := ["flame_jet", "steam_vent", "ember_bloom", "soul_fire"]
+const TRAPS := ["flame_jet", "steam_vent", "ember_bloom", "soul_fire", "ice_fall", "lava_vent", "pendulum", "void_rift"]
+
+static func legacy(id: int) -> Array:
+	return _decode(id, TABLES[id - 1])
 
 static func biome(id: int) -> Array:
-	assert(id >= 1 and id <= TABLES.size())
+	assert(id >= 1 and id <= KEYS.size())
+	var rows: Array = Expansion.EXTRAS[id - 1]
+	if id <= TABLES.size():
+		rows = TABLES[id - 1] + rows
+	var rooms := _decode(id, rows)
+	for room in rooms:
+		room.biome_key = KEYS[id - 1]
+		room.progression_depth = 1 + (id - 1) % 4
+		room.features = {}
+		match room.encounter_type:
+			"secret":
+				var ledge: Rect2 = room.platforms[0]
+				for platform in room.platforms:
+					if platform.position.y < ledge.position.y:
+						ledge = platform
+				room.features.secret_entrance = Vector2(ledge.get_center().x, ledge.position.y)
+			"challenge":
+				room.features.challenge = room.room_id
+			"vertical":
+				room.features.vertical = true
+			"boss":
+				room.features.boss = room.biome_key
+				room.enemies.resize(1) # The original campaign ignores arena adds.
+				room.hazards.clear()
+	return rooms
+
+static func _decode(id: int, rows: Array) -> Array:
 	var result := []
-	for row in TABLES[id - 1]:
+	for row in rows:
 		var room := {
 			"biome_id": id, "room_id": row[0], "encounter_type": row[1],
 			"width": 1120, "ground_y": 300, "platforms": [],

@@ -19,6 +19,8 @@ static func capture(host, run_id: String, stats: Dictionary, temporary: Dictiona
 	var world: World = host.campaign
 	var codec := Items.new()
 	var data := {"run_id": run_id, "time": int(Time.get_unix_time_from_system()),
+		"world_version": world.world_version, "progression_depth": world.progression_depth(),
+		"exploration": world.exploration.duplicate(),
 		"seed": world.run_seed, "history": world.history.duplicate(), "route": _route(world),
 		"current": world.current, "room": world.room().room_id, "biome": world.biome_id(),
 		"hp": host.hp, "stats": stats.duplicate(true), "relics": temporary.duplicate(true),
@@ -60,10 +62,15 @@ static func prepare(data) -> Dictionary:
 	if not Ledger.valid(data.get("stats")) or not data.get("relics") is Dictionary:
 		validation_error = "statistics or relics"
 		return {}
-	if data.rng.size() not in [2,3] or not data.rng[0] is int or not data.rng[1] is int:
+	if data.rng.size() not in [2,3] or not data.rng.all(func(value): return value is int):
 		validation_error = "random state"
 		return {}
-	var world := World.new(data.seed)
+	# Missing generation metadata means the immutable 0.8.0 generator.
+	var version = data.get("world_version", World.LEGACY)
+	if not version is int or version not in [World.LEGACY, World.EXPANDED]:
+		validation_error = "world version"
+		return {}
+	var world := World.new(data.seed, version)
 	if data.route != _route(world) or data.history.is_empty() or data.history[0] != 0:
 		validation_error = "route or history"
 		return {}
@@ -74,6 +81,13 @@ static func prepare(data) -> Dictionary:
 			return {}
 	if data.current != world.current or data.biome != world.biome_id() or data.get("room") != world.room().room_id:
 		validation_error = "current room"
+		return {}
+	if version == World.EXPANDED or data.has("progression_depth"):
+		if not data.get("progression_depth") is int or data.progression_depth != world.progression_depth():
+			validation_error = "progression depth"
+			return {}
+	if not preload("res://exploration/rules.gd").valid(world, data.get("exploration", {}), data.cleared):
+		validation_error = "exploration"
 		return {}
 	var codec := Items.new()
 	var pack := Pack.new()
@@ -102,7 +116,7 @@ static func prepare(data) -> Dictionary:
 	if not economy:
 		validation_error = "economy: " + Economy.validation_error
 		return {}
-	return {"pack": pack, "economy": economy, "drops": drops}
+	return {"world": world, "pack": pack, "economy": economy, "drops": drops}
 
 
 static func host_weapon_index(item) -> int:
@@ -116,12 +130,10 @@ static func apply(host, data: Dictionary, prepared: Dictionary) -> void:
 	if host.get("ability"):
 		host.ability = Ability.new()
 		host.ability.restore(data.get("ability", {"character":"vanguard", "id":"shield_bash", "cooldown":0, "buff":0}))
-	host.start_run(data.seed)
-	var world: World = host.campaign
-	for node in data.history.slice(1):
-		world.resolve(world.current)
-		world.travel(node)
-	host.load_room()
+	# Mount the validated graph, including exploration receipts.
+	var world: World = prepared.world
+	world.exploration = data.get("exploration", {}).duplicate()
+	host.start_world(world)
 	host.field.run = prepared.economy
 	host.gear = prepared.pack
 	host.gear.changed.connect(host._equipped)
@@ -136,5 +148,6 @@ static func apply(host, data: Dictionary, prepared: Dictionary) -> void:
 	if data.cleared:
 		for i in host.enemies.size():
 			host.enemies[i].hp = 0
+			host.enemies[i].restored = true
 			host.dead[i] = true
 		world.resolve(world.current)

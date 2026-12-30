@@ -41,6 +41,8 @@ func snapshot() -> Dictionary:
 		result.relic_keeper.append({"id":"relic/"+id,"title":r.get("name",id.capitalize()),"detail":("Equipped" if picked else ("Select" if owned else "%d shards" % r.cost)),"enabled":available and not saves.has_checkpoint() and (picked or (owned and relics.selected.size()<relics.capacity()) or (not owned and account.balance()>=r.cost))})
 	result.characters = Selection.snapshot(saves.profile, not available or saves.has_checkpoint())
 	var stats: Dictionary = saves.profile.get("statistics",{})
+	for category in stats.get("secret_categories", {}):
+		result.archivist.append({"id":"","title":category,"detail":"Secret discovered","enabled":false})
 	for key in stats:
 		if stats[key] is int:
 			result.archivist.append({"id":"","title":key.capitalize(),"detail":str(stats[key]),"enabled":false})

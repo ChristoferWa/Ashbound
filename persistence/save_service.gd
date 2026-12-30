@@ -2,6 +2,7 @@ extends Node
 
 const Characters = preload("res://characters/service.gd")
 const Store = preload("store.gd")
+const Exploration = preload("res://exploration/rules.gd")
 const Checkpoint = preload("checkpoint.gd")
 const Ledger = preload("res://statistics/ledger.gd")
 const VERSION := 2
@@ -77,7 +78,12 @@ static func _valid(data: Dictionary) -> bool:
 		return true
 	if not _plain(data.run.get("relics")) or p.settled.has(data.run.get("run_id")):
 		return false
-	return not Checkpoint.prepare(data.run).is_empty()
+	if Checkpoint.prepare(data.run).is_empty():
+		return false
+	for id in data.run.get("exploration", {}):
+		if (data.run.exploration[id] == "claimed") != p.claims.has(data.run.run_id + "/" + id):
+			return false
+	return true
 
 
 func load_profile() -> bool:
@@ -166,7 +172,11 @@ func begin_run(host) -> bool:
 
 
 func capture_checkpoint(host) -> bool:
+	if host.get("chamber") and host.chamber.active:
+		return false
 	if not has_checkpoint() or checkpoint.seed != host.campaign.run_seed:
+		return false
+	if checkpoint.get("world_version", Checkpoint.World.LEGACY) != host.campaign.world_version:
 		return false
 	# A stale host must never roll claimed room rewards back to an earlier node.
 	if host.campaign.history.slice(0, checkpoint.history.size()) != checkpoint.history:
@@ -179,18 +189,32 @@ func capture_checkpoint(host) -> bool:
 func _capture(host, id: String, p: Dictionary) -> bool:
 	if host.hp <= 0 or host.won:
 		return false
-	run_stats.deepest_biome = maxi(run_stats.deepest_biome, host.campaign.biome_id())
+	run_stats.deepest_biome = maxi(run_stats.deepest_biome, host.campaign.progression_depth())
 	var cleared: bool = host.cleared()
 	for enemy in host.enemies:
 		if not cleared and enemy.hp < enemy.max_hp:
 			return false
-		Ledger.encounter(run_stats, enemy.kind)
+		if not enemy.has("summoner"):
+			Ledger.encounter(run_stats, enemy.kind)
 	for item in [host.gear.current(0), host.gear.current(1)] + host.gear.carried() + host.field.run.bag:
 		Ledger.discover(run_stats, item)
 	var permanent := p.duplicate(true)
 	for key in run_stats.discovered_items:
 		if key != "shield":
 			permanent.weapon_discoveries[key] = true
+	var site := Exploration.describe(host.campaign, host.campaign.current)
+	var prior: Dictionary = checkpoint.get("exploration", {})
+	var states: Dictionary = host.campaign.exploration
+	if not Exploration.advance(prior, states, permanent.claims, id, site):
+		return false
+	if site and states.get(site.id) != prior.get(site.id):
+		var stats: Dictionary = permanent.statistics
+		if states[site.id] == "found":
+			stats.secrets_found = stats.get("secrets_found", 0) + 1
+			var category: String = Exploration.NAMES[site.kind]
+			stats.get_or_add("secret_categories", {})[category] = true
+		elif states[site.id] == "claimed" and site.kind != 6:
+			stats.trials_won = stats.get("trials_won", 0) + 1
 	var temporary: Dictionary = relics.serialize_run() if relics else checkpoint.get("relics", {})
 	return _commit(permanent, Checkpoint.capture(host, id, run_stats, temporary))
 
