@@ -168,6 +168,8 @@ func checkpoint() -> bool:
 	router._open_campaign(false)
 	await process_frame
 	assert(router.saves.has_checkpoint())
+	var original_weapon: StringName = router.current.gear.current(0).visual_id
+	var original_shield: StringName = router.current.gear.current(1).visual_id
 	router.show_refuge()
 	await process_frame
 	var saves = router.saves
@@ -208,8 +210,9 @@ func checkpoint() -> bool:
 	assert(saves.profile == profile and saves.run_stats == stats)
 	assert(saves.store.generation == generation and FileAccess.get_file_as_bytes(path) == bytes)
 	router._open_campaign(true)
-	assert(router.current.playing and router.current.gear.current(0).visual_id == &"greatsword")
-	assert(router.current.gear.current(1).visual_id == &"shield")
+	assert(router.current.playing, "Campaign must resume after training")
+	assert(router.current.gear.current(0).visual_id == original_weapon, "Original weapon must survive training")
+	assert(router.current.gear.current(1).visual_id == original_shield, "Original shield must survive training")
 	router.free()
 	await process_frame
 	return true
