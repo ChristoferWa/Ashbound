@@ -6,6 +6,8 @@ const Relics = preload("res://relics/service.gd")
 const Refuge = preload("res://release/refuge_service.gd")
 const Campaign = preload("res://persistence/campaign.tscn")
 const Loot = preload("res://items/loot.gd")
+const Roster = preload("res://enemies/expansion_090/registry.gd")
+const Bosses = preload("res://bosses/expansion_090/registry.gd")
 
 var directory := "user://world-090-" + Crypto.new().generate_random_bytes(12).hex_encode()
 var saves: Save
@@ -52,13 +54,28 @@ func exercise() -> void:
 	var game = mount(false)
 	var initial: int = saves.progression.balance()
 	var stages := []
+	var miniboss_reward := 0
 	for step in 29:
 		var data: Dictionary = game.campaign.room()
 		if step > 0:
 			check(game.biome == game.reward_depth() + 4, "alternate branch")
 		check(game.field._biome == game.reward_depth(), "economy depth")
 		check(saves.run_stats.deepest_biome == game.reward_depth(), "statistics depth")
-		check(game.enemies.size() == data.enemies.size(), "spawn descriptors")
+		var boss_kind := Bosses.room_kind(data)
+		if boss_kind != -1:
+			check(game.enemies.size() == 1 and game.enemies[0].kind == boss_kind, "boss descriptor")
+			if boss_kind >= 44:
+				miniboss_reward += 3 + game.reward_depth()
+		elif data.biome_id > 4 and not data.enemies.is_empty():
+			var sockets: Array = []
+			for unit in data.enemies:
+				sockets.append({"position":unit.position, "surface":"floor" if unit.position.y >= game.GROUND else "ledge"})
+			var expected := Roster.encounter(data.biome_id, sockets, data.room_seed, game.reward_depth(), data.encounter_type == "elite")
+			check(not expected.is_empty() and game.enemies.size() == expected.size(), "expanded spawn count")
+			for i in mini(expected.size(), game.enemies.size()):
+				check(game.enemies[i].kind == expected[i].kind and game.enemies[i].modifier == expected[i].modifier, "deterministic expanded spawn")
+		else:
+			check(game.enemies.size() == data.enemies.size(), "legacy spawn descriptors")
 		for enemy in game.enemies:
 			enemy.hp = 0
 		game._simulate(0.016)
@@ -92,7 +109,7 @@ func exercise() -> void:
 			break
 		game._travel(routes.back())
 	check(stages == [5,6,7,8] and game.won and not saves.has_checkpoint(), "alternate victory")
-	check(saves.progression.balance() == initial + 125, "four elite, boss and milestone receipts plus first victory")
+	check(saves.progression.balance() == initial + 125 + miniboss_reward, "elite, boss, miniboss and milestone receipts plus first victory")
 	game.free()
 	saves.free()
 	for file in DirAccess.get_files_at(directory):
