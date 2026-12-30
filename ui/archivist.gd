@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 const Ledger = preload("res://statistics/ledger.gd")
+const Rooms = preload("res://rooms/catalog.gd")
 const Registry = preload("res://enemies/expansion/registry.gd")
 signal continue_run
 signal new_run
@@ -94,7 +95,7 @@ func home() -> void:
 	if service.has_checkpoint():
 		var entry: Dictionary = service.checkpoint
 		var date := Time.get_datetime_string_from_unix_time(entry.time, true)
-		_text(rows, "Biome %d  ·  %s  ·  %s UTC" % [entry.biome, Registry.BIOMES[entry.biome].name, date])
+		_text(rows, "Biome %d  ·  %s  ·  %s UTC" % [entry.biome, Rooms.NAMES[entry.biome - 1], date])
 		_text(rows, "Continue restarts unfinished fights from room entry. Health, loot and spending since entry rewind together. Cleared rooms keep their saved transactions.")
 		var actions := HBoxContainer.new()
 		rows.add_child(actions)
@@ -152,9 +153,13 @@ func bestiary() -> void:
 	var stats: Dictionary = service.profile.statistics.duplicate(true)
 	if service.has_checkpoint():
 		Ledger.merge(stats, service.run_stats, "active")
-	for kind in Ledger.SPECIES.size():
-		var id: String = Ledger.SPECIES[kind]
+	for kind in range(Ledger.SPECIES.size()) + Ledger.BossKinds.IDS.keys():
+		var id: String = Ledger.SPECIES[kind] if kind < Ledger.SPECIES.size() else Ledger.BossKinds.IDS[kind]
+		if kind in [40,44]:
+			_text(rows, "SOVEREIGNS" if kind == 40 else "MINIBOSSES")
 		if kind in [0,4,7,10]:
 			_text(rows, Registry.BIOMES[1 + int(kind >= 4) + int(kind >= 7) + int(kind >= 10)].name.to_upper())
+		elif Ledger.EnemyKinds.ordinary(kind) and (kind - 13) % 4 == 0:
+			_text(rows, Ledger.EnemyKinds.BIOMES[(kind - 13) / 4].capitalize().to_upper())
 		_text(rows, "    %s   ·   %d" % [id.capitalize(), stats.bestiary[id]] if stats.bestiary.has(id) else "    Undiscovered")
 	_button(content, "Back", home)
