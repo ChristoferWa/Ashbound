@@ -37,6 +37,8 @@ func run() -> void:
 	game.save_directory = directory
 	root.add_child(game)
 	await process_frame
+	game.saves.profile.statistics.enemies_defeated = 50
+	check(game.saves.select_character("shade"), "unlock and select Shade")
 	game.ability.select("shade","venom_burst")
 	game._new_run()
 	game.set_physics_process(false)

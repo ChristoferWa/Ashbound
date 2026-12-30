@@ -23,10 +23,15 @@ func exercise() -> void:
 		push_error("Use an empty, disposable user directory for this test")
 		quit(1)
 		return
+	router.saves.profile.statistics.enemies_defeated = 50
+	if not router.saves.select_character("shade"):
+		push_error("Shade unlock failed")
+		quit(1)
+		return
 	var hub = router.current
+	hub.refresh()
 	hub.hero.x = hub.Hall.STATIONS[4]
 	hub.talk()
-	hub.select("cycle_character")
 	hub.select("cycle_ability")
 	await frame("picker")
 	hub.select("start")
