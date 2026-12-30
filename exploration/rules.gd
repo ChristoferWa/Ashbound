@@ -23,6 +23,13 @@ static func describe(world, index: int) -> Dictionary:
 	var room: Dictionary = world.graph[index].room
 	if room.encounter_type != "combat":
 		return {}
+	# Expanded acts have a mandatory entry fight at column zero, unlike the
+	# shared gatehouse and optional vertical/secret rooms at column three.
+	if world.world_version == world.EXPANDED:
+		var depth: int = room.get("progression_depth", 1)
+		if not room.get("exploration_site", world.graph[index].depth == 0):
+			return {}
+		return register(world.run_seed, index, room.room_id, room.biome_id, depth)
 	var depth := 1
 	var previous = world.graph[0].room.biome_id
 	for step in world.history:
