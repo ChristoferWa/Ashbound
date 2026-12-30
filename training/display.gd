@@ -176,7 +176,7 @@ func target(id: String) -> void:
 	drill = id
 	form()
 
-func picker(key: String) -> void:
+func picker(key: String, page_index := 0) -> void:
 	page("Choose " + {"blade":"weapon effect","guard":"shield effect","heavy":"style","tier":"rarity"}.get(key,key))
 	var choices := {}
 	match key:
@@ -191,15 +191,28 @@ func picker(key: String) -> void:
 			choices = {true:"Heavy / Reinforced",false:"Swift / Light"}
 		_:
 			choices[""] = "Automatic"
+			# Keep legacy effects on the first page and expose every new affix.
+			for id in ["fire","poison","bleed","lightning","riposte","fury","harvest","wildfire","tempest","sanctuary"]:
+				if game.Item.EFFECTS.has(id):
+					choices[id] = id.capitalize()
 			for id in game.Item.EFFECTS:
-				choices[id] = id.capitalize()
-	for i in choices.size():
-		var value = choices.keys()[i]
+				if not choices.has(id):
+					choices[id] = id.capitalize()
+	var page_size := 12
+	var last_page := maxi(0, ceili(float(choices.size()) / page_size) - 1)
+	page_index = clampi(page_index, 0, last_page)
+	var first := page_index * page_size
+	for i in mini(page_size, choices.size() - first):
+		var value = choices.keys()[first + i]
 		var btn := button(sheet,choices[value],Rect2(12+i%3*200,46+(i/3)*52,196,47),choose.bind(key,value),draft[key]==value)
 		if key in ["blade","guard"] and value != "":
 			btn.tooltip_text = game.Item.EFFECTS[value]
 	label(sheet,"Automatic uses the normal rarity roll. A selected effect replaces that item's affixes." if key in ["blade","guard"] else "Only this practice session changes.",Rect2(8,255,604,26))
 	button(sheet,"Back",Rect2(205,285,210,44),form)
+	if page_index > 0:
+		button(sheet,"‹ Previous",Rect2(12,285,185,44),picker.bind(key,page_index-1))
+	if page_index < last_page:
+		button(sheet,"Next ›",Rect2(423,285,185,44),picker.bind(key,page_index+1))
 
 func choose(key: String, value) -> void:
 	draft[key] = value
