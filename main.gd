@@ -4,6 +4,7 @@ const EnemyVisual = preload("res://visuals/enemy_visual.gd")
 const BossVisual = preload("res://visuals/boss_visual.gd")
 var visuals: Array[EnemyVisual] = []
 var art: Node2D
+var traversal := preload("res://traversal/room.gd").new()
 @onready var player_visual = $PlayerVisual
 
 const GROUND := 300.0
@@ -187,6 +188,10 @@ func perform(action: String) -> void:
 		return
 	match action:
 		"jump":
+			var mobile = get_node_or_null("Mobile")
+			var down := Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN)
+			if (down or (mobile and mobile.get("joystick_down") == true)) and traversal.drop(self):
+				return
 			if jumps < 2:
 				velocity.y = -270
 				jumps += 1
@@ -248,28 +253,37 @@ func _simulate(delta: float) -> void:
 	if direction != 0 and dodge_time <= 0 and attack_time <= 0:
 		facing = direction
 	var target := direction * SPEED * (0.5 if attack_time > 0 else 1.0)
-	velocity.x = facing * 350.0 if dodge_time > 0 else move_toward(velocity.x,target,1400*delta)
-	velocity.y += 850 * delta
-	var old_y := hero.y
+	traversal.advance(self, delta)
+	var traction := 480.0 if traversal.slippery(hero) else 1400.0
+	velocity.x = facing * 350.0 if dodge_time > 0 else move_toward(velocity.x,target,traction*delta)
+	velocity.y += 850 * traversal.gravity(hero) * delta
+	var old := hero
 	hero += velocity * delta
-	hero.x = clampf(hero.x,20,WIDTH-20)
+	hero.x = traversal.limit_x(old, hero.x)
 	if velocity.y >= 0:
-		for platform in platforms:
-			if old_y <= platform.position.y and hero.y >= platform.position.y and hero.x >= platform.position.x and hero.x <= platform.end.x:
-				hero.y = platform.position.y
-				velocity.y = 0
-				jumps = 0
-	if hero.y >= GROUND:
-		hero.y = GROUND
-		velocity.y = 0
-		jumps = 0
+		var floor_at := traversal.landing(old.y, hero, platforms)
+		if hero.y >= floor_at:
+			hero.y = floor_at
+			velocity.y = 0
+			jumps = 0
+	else:
+		var clipped := traversal.ceiling_hit(old, hero)
+		if clipped > hero.y:
+			hero.y = clipped
+			velocity.y = 0
 	camera_x = lerpf(camera_x,clampf(hero.x-270,0,WIDTH-640),minf(1,delta*7))
+	traversal.finish(self, delta)
+	if hp <= 0:
+		return
 	for enemy in enemies:
 		enemy.hurt = maxf(0, enemy.hurt-delta)
 	for i in range(arrows.size()-1,-1,-1):
 		var shot: Dictionary = arrows[i]
 		var pos: Vector2 = shot.p
 		pos.x += shot.v*delta
+		if traversal.blocked(shot.p, pos):
+			arrows.remove_at(i)
+			continue
 		shot.p = pos
 		if pos.x < 0 or pos.x > WIDTH:
 			arrows.remove_at(i)
@@ -292,6 +306,7 @@ func _simulate(delta: float) -> void:
 			load_room()
 
 func _draw() -> void:
+	traversal.paint(self, camera_x)
 	for drop in drops:
 		var x: float = drop.x-camera_x
 		draw_line(Vector2(x-8,292),Vector2(x+8,270),Color("#8fe5ac") if drop.rarity else Color("#d5d9de"),4)
@@ -307,4 +322,4 @@ func _draw() -> void:
 		draw_arc(Vector2(0,-29),32,-1.5,1.5,24,Color("#f2d483"),3)
 		draw_set_transform(Vector2.ZERO)
 	for i in enemies.size():
-		visuals[i].paint(self, enemies[i], Vector2(enemies[i].x - camera_x, GROUND))
+		visuals[i].paint(self, enemies[i], Vector2(enemies[i].x - camera_x, enemies[i].get("floor_y", GROUND)))

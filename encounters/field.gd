@@ -143,7 +143,7 @@ func _draw() -> void:
 		status += "  %.1fs" % run.flask.cooldown
 	if run.ward:
 		status += "   Ward"
-	draw_string(ThemeDB.fallback_font, Vector2(10,49), status, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("ffda94"))
+	draw_string(ThemeDB.fallback_font, Vector2(10,49 - _game.position.y), status, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("ffda94"))
 	var offset := Vector2(_game.camera_x, 0)
 	for site in _sites:
 		var point: Vector2 = (site.point - offset).round()

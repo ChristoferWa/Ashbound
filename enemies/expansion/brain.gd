@@ -105,7 +105,7 @@ func tick(game, enemy: Dictionary, delta: float) -> void:
 					state = State.ACTIVE
 			var finished := true
 			for zone in zones:
-				zone.tick(game, delta)
+				zone.tick(game, delta, enemy.get("floor_y", game.GROUND))
 				if not zone.done():
 					finished = false
 			if finished:

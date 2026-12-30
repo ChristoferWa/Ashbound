@@ -28,7 +28,9 @@ func _simulate(delta: float) -> void:
 		if enemy.has("chill") and enemy.brain.state == enemy.brain.State.APPROACH:
 			var slow := .90 if enemy.kind in [3, 6, 9, 12] else .80
 			step = minf(step, delta * slow)
+		var before: float = enemy.x
 		enemy.brain.tick(self, enemy, step)
+		traversal.move_enemy(enemy, before, delta, platforms)
 		if hp <= 0:
 			break
 
@@ -38,7 +40,8 @@ func _draw() -> void:
 		var ai = enemy.brain
 		if enemy.kind > 3 or enemy.hp <= 0 or ai.state != ai.State.WINDUP:
 			continue
-		var origin := Vector2(enemy.x - camera_x, GROUND - (30 if enemy.kind == 1 else 3))
+		var floor_y: float = enemy.get("floor_y", GROUND)
+		var origin := Vector2(enemy.x - camera_x, floor_y - (30 if enemy.kind == 1 else 3))
 		var lane := Vector2(enemy.dir * (ai.reach + ai.travel), 0)
 		var progress: float = 1.0 - ai.remaining / ai.anticipation
 		draw_line(origin, origin + lane, Color("a13c36"), 4)
@@ -46,5 +49,5 @@ func _draw() -> void:
 		var label: String = ai.attack
 		if enemy.kind == 3:
 			label = "P%d  %s" % [ai.phase, label]
-		draw_string(font, Vector2(clampf(origin.x - 56, 4, 516), GROUND - 104),
+		draw_string(font, Vector2(clampf(origin.x - 56, 4, 516), floor_y - 104),
 			label, HORIZONTAL_ALIGNMENT_CENTER, 120, 13, Color("ffdb83"))

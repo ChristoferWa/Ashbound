@@ -154,15 +154,13 @@ func _simulate(delta: float) -> void:
 	if plunging and not _airborne():
 		plunging = false
 		attack_time = .38
-		if hero.y == GROUND:
-			Hits.resolve(self, 96, 34, true)
+		Hits.resolve(self, 96, 34, true)
 	if queued and attack_time <= 0:
 		queued = false
 		_start_attack()
 
 func strike() -> void:
-	if hero.y >= GROUND - (78 if aerial else 58):
-		Hits.resolve(self, move.z, int(move.w), false)
+	Hits.resolve(self, move.z, int(move.w), false)
 
 func spawn_drop(x: float) -> void:
 	var item := loot.roll(1)

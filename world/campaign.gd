@@ -76,6 +76,11 @@ func load_room() -> void:
 	art.z_index = -1
 	art.configure(biome-1,data.width,data.ground_y,platforms,camera_x)
 	add_child(art)
+	traversal.configure(self, data)
+	if data.has("traversal") or traversal.BIOMES.has(biome):
+		traps.clear()
+	if traversal.enabled:
+		art.set_platforms(traversal.static_ledges(platforms))
 	var sites := []
 	if data.encounter_type in ["treasure","merchant"]:
 		sites.append({id="supply",kind="chest" if data.encounter_type == "treasure" else "merchant",point=data.spawn_points.interaction})

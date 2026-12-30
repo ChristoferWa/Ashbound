@@ -140,6 +140,7 @@ func _simulate(delta: float) -> void:
 	if blocking and guarding:
 		var shield := gear.current(Item.Slot.SHIELD)
 		hero.x = old_x + (hero.x - old_x) * (1.0 + shield.stat("mobility") / 100.0)
+		hero.x = traversal.limit_x(Vector2(old_x, hero.y), hero.x)
 	for i in _contacts.size():
 		effects.on_hit(self, _contacts[i], true, i == 0)
 	_contacts.clear()
