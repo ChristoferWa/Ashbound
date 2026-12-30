@@ -25,7 +25,7 @@ func launch(from: Vector2, aim: Vector2, speed: float) -> void:
 	duration = 430 / speed
 
 
-func tick(game, delta: float) -> void:
+func tick(game, delta: float, _base_y := INF) -> void:
 	if done():
 		return
 	age += delta
