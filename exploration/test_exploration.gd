@@ -35,7 +35,7 @@ func run() -> void:
 	for i in 120:
 		rng.seed = i
 		var world := World.new(rng.randi())
-		var entry := Rules.describe(world,0)
+		var entry := Rules.describe(world,world.graph[0].next.front())
 		if entry:
 			seeds[entry.kind] = i
 		if seeds.size() == 7:
@@ -48,6 +48,11 @@ func run() -> void:
 		await process_frame
 		game._seeds.seed = seeds[i%7]
 		game.archive.new_run.emit()
+		# The shared gatehouse is not an exploration chamber.
+		for enemy in game.enemies:
+			enemy.hp = 0
+		game._simulate(.016)
+		game._travel(game.campaign.routes().front())
 		var c = game.chamber
 		var service = game.saves
 		var id: String = service.checkpoint.run_id
