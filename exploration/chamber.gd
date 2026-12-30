@@ -120,7 +120,7 @@ func begin() -> void:
 	step = 0
 	clock = 0
 	damage = game.saves.run_stats.damage_taken
-	game.field.enter(site.id,game.biome,[])
+	game.field.enter(site.id,game.reward_depth(),[])
 	saved_drops = game.drops.duplicate()
 	saved_traps = game.traps.duplicate()
 	game.drops.clear()
@@ -290,7 +290,7 @@ func paint() -> void:
 
 func leave() -> void:
 	active = false
-	game.field.enter(game.campaign.room().room_id,game.biome,[])
+	game.field.enter(game.campaign.room().room_id,game.reward_depth(),[])
 	game.drops.assign(saved_drops)
 	game.traps.assign(saved_traps)
 	game.platforms.assign(game.campaign.room().platforms)
