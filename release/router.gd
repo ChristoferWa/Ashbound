@@ -21,6 +21,8 @@ func _ready() -> void:
 	show_refuge()
 
 func show_refuge() -> void:
+	if saves.get_parent() == null:
+		add_child(saves)
 	get_tree().paused = false
 	relics.end_run()
 	if is_instance_valid(current):
@@ -30,6 +32,7 @@ func show_refuge() -> void:
 	current.service = adapter
 	current.start_run_requested.connect(_request_new)
 	current.resume_run_requested.connect(_request_resume)
+	current.training_requested.connect(open_training, CONNECT_DEFERRED)
 	add_child(current)
 
 func _request_new() -> void:
@@ -84,3 +87,20 @@ func _discover(snapshot: Dictionary) -> void:
 	saves.profile.arsenal_discoveries = snapshot.get("discoveries",[])
 	if not saves.save_profile():
 		adapter.available = false
+
+func open_training() -> void:
+	if not is_instance_valid(current) or not current.has_signal("training_requested"):
+		return
+	var session = preload("res://training/chamber.tscn").instantiate()
+	session.return_requested.connect(show_refuge, CONNECT_DEFERRED | CONNECT_ONE_SHOT)
+	remove_child(current)
+	current.queue_free()
+	# Keep application-pause autosaves out of the isolated session.
+	remove_child(saves)
+	current = session
+	add_child(current)
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(saves) and saves.get_parent() == null:
+		saves.free()

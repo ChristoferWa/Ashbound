@@ -1,6 +1,7 @@
 extends "res://main.gd"
 
 signal start_run_requested
+signal training_requested
 signal resume_run_requested
 signal npc_interaction_requested(npc_id: String)
 
@@ -103,9 +104,15 @@ func show_panel(message: String) -> void:
 		rows = [{"id":"start", "title":"Begin a new run", "detail":"Depart", "enabled":true}]
 		if state.has_save:
 			rows.append({"id":"resume", "title":"Continue saved run", "detail":"Resume", "enabled":true})
+	if active in ["blacksmith","gatekeeper"] and training_requested.has_connections():
+		rows = rows.duplicate()
+		rows.push_front({"id":"training","title":"The Trial Chamber","detail":"Practice","enabled":true})
 	$Interface/Panel.present(active.capitalize(), HINTS[IDS.find(active)], rows, state, message)
 
 func select(id: String) -> void:
+	if id == "training" and active in ["blacksmith","gatekeeper"]:
+		training_requested.emit()
+		return
 	if active == "":
 		return
 	if active == "gatekeeper":
