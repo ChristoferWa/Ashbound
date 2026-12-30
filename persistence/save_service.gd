@@ -2,6 +2,7 @@ extends Node
 
 const Characters = preload("res://characters/service.gd")
 const Store = preload("store.gd")
+const Exploration = preload("res://exploration/rules.gd")
 const Checkpoint = preload("checkpoint.gd")
 const Ledger = preload("res://statistics/ledger.gd")
 const VERSION := 2
@@ -77,7 +78,12 @@ static func _valid(data: Dictionary) -> bool:
 		return true
 	if not _plain(data.run.get("relics")) or p.settled.has(data.run.get("run_id")):
 		return false
-	return not Checkpoint.prepare(data.run).is_empty()
+	if Checkpoint.prepare(data.run).is_empty():
+		return false
+	for id in data.run.get("exploration", {}):
+		if (data.run.exploration[id] == "claimed") != p.claims.has(data.run.run_id + "/" + id):
+			return false
+	return true
 
 
 func load_profile() -> bool:
@@ -166,6 +172,8 @@ func begin_run(host) -> bool:
 
 
 func capture_checkpoint(host) -> bool:
+	if host.get("chamber") and host.chamber.active:
+		return false
 	if not has_checkpoint() or checkpoint.seed != host.campaign.run_seed:
 		return false
 	# A stale host must never roll claimed room rewards back to an earlier node.
@@ -191,6 +199,19 @@ func _capture(host, id: String, p: Dictionary) -> bool:
 	for key in run_stats.discovered_items:
 		if key != "shield":
 			permanent.weapon_discoveries[key] = true
+	var site := Exploration.describe(host.campaign, host.campaign.current)
+	var prior: Dictionary = checkpoint.get("exploration", {})
+	var states: Dictionary = host.campaign.exploration
+	if not Exploration.advance(prior, states, permanent.claims, id, site):
+		return false
+	if site and states.get(site.id) != prior.get(site.id):
+		var stats: Dictionary = permanent.statistics
+		if states[site.id] == "found":
+			stats.secrets_found = stats.get("secrets_found", 0) + 1
+			var category: String = Exploration.NAMES[site.kind]
+			stats.get_or_add("secret_categories", {})[category] = true
+		elif states[site.id] == "claimed" and site.kind != 6:
+			stats.trials_won = stats.get("trials_won", 0) + 1
 	var temporary: Dictionary = relics.serialize_run() if relics else checkpoint.get("relics", {})
 	return _commit(permanent, Checkpoint.capture(host, id, run_stats, temporary))
 

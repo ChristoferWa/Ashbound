@@ -59,6 +59,8 @@ func action(id: String) -> void:
 	if run == null or _game.hp <= 0 or _game.won or get_tree().paused:
 		return
 	if id == "heal" and not _busy():
+		if _game.get("chamber") and _game.chamber.blocks_healing():
+			return
 		run.flask.begin(_game.hp, maximum)
 	elif id == "interact" and run.flask.remaining <= 0:
 		_interact()

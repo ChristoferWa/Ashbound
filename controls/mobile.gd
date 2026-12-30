@@ -21,6 +21,7 @@ var accept_item: Callable
 var original_input := false
 var joystick_finger := -1
 var joystick_axis := 0.0
+var joystick_down := false
 var context_label := ""
 
 func _ready() -> void:
@@ -149,7 +150,7 @@ func _draw_buttons() -> void:
 		ink.a = alpha
 		surface.draw_arc(point, circle.z - 1, 0, TAU, 48, ink, 2, true)
 		if id == "joystick":
-			surface.draw_circle(point+Vector2(joystick_axis*circle.z*0.55,0),circle.z*0.45,Color(ink,0.65))
+			surface.draw_circle(point+Vector2(joystick_axis, 0.65 if joystick_down else 0.0).limit_length() * circle.z * 0.55,circle.z*0.45,Color(ink,0.65))
 			continue
 		if mode == Mode.PLAY and id not in ["interact","heal"]:
 			_icon(surface,id,point,circle.z,ink)
@@ -189,6 +190,7 @@ func clear_input() -> void:
 	var previous := held.values()
 	held.clear()
 	joystick_finger = -1
+	joystick_down = false
 	joystick_axis = 0.0
 	if is_node_ready():
 		$Editor.finger = -1
@@ -240,6 +242,7 @@ func _input(event: InputEvent) -> void:
 		else:
 			_transition(index, "")
 			if joystick_finger == index:
+				joystick_down = false
 				joystick_finger = -1
 				joystick_axis = 0.0
 			held.erase(index)
@@ -247,6 +250,7 @@ func _input(event: InputEvent) -> void:
 	if held.has(index):
 		if joystick_finger == index:
 			var circle := layout.circle("joystick",area)
+			joystick_down = event.position.y - circle.y > circle.z * 0.55
 			joystick_axis = clampf((event.position.x-circle.x)/circle.z,-1,1)
 			_transition(index,"left" if joystick_axis < -0.18 else ("right" if joystick_axis > 0.18 else ""))
 		else:

@@ -6,6 +6,7 @@ const MonsterArt = preload("res://visuals/monster_pack.gd")
 const Trap = preload("res://hazards/trap.gd")
 const EnvironmentArt = preload("res://environment/biome.gd")
 
+var chamber
 var campaign: World
 var field = load("res://encounters/field.gd").new()
 var traps: Array[Trap] = []
@@ -94,6 +95,8 @@ func _simulate(delta: float) -> void:
 	var active := freeze <= 0 and hp > 0 and not won
 	super._simulate(delta)
 	if not active or hp <= 0 or won:
+		return
+	if chamber and chamber.active:
 		return
 	for i in enemies.size():
 		if enemies[i].hp <= 0 and not dead.has(i):

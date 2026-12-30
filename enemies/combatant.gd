@@ -50,12 +50,18 @@ func tick(game, enemy: Dictionary, delta: float) -> void:
 			var before: float = enemy.x
 			enemy.x = clampf(before + step * enemy.dir, 30, game.WIDTH - 30)
 			travel -= step
+			var floor_y: float = enemy.get("floor_y", game.GROUND)
+			if "traversal" in game:
+				enemy.x = game.traversal.limit_x(Vector2(before, floor_y), enemy.x, 30)
 			if attack == "Arrow":
-				game.arrows.append({"p": Vector2(before, game.GROUND - 30), "v": enemy.dir * 240.0})
+				game.arrows.append({"p": Vector2(before, floor_y - 30), "v": enemy.dir * 240.0})
 			else:
 				var forward: float = dx * enemy.dir
 				var height := 24 if attack == "Sweep" else 38
-				if not spent and forward >= 0 and forward <= reach + absf(enemy.x - before) and game.hero.y > game.GROUND - height:
+				var clear := true
+				if "traversal" in game:
+					clear = not game.traversal.blocked(Vector2(enemy.x, floor_y - 20), game.hero - Vector2(0, 20))
+				if clear and not spent and forward >= 0 and forward <= reach + absf(enemy.x - before) and game.hero.y > floor_y - height and game.hero.y < floor_y + 36:
 					spent = true
 					game.hurt_player(damage)
 			enemy.timer = -0.55

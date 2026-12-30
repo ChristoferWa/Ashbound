@@ -19,6 +19,7 @@ static func capture(host, run_id: String, stats: Dictionary, temporary: Dictiona
 	var world: World = host.campaign
 	var codec := Items.new()
 	var data := {"run_id": run_id, "time": int(Time.get_unix_time_from_system()),
+		"exploration": world.exploration.duplicate(),
 		"seed": world.run_seed, "history": world.history.duplicate(), "route": _route(world),
 		"current": world.current, "room": world.room().room_id, "biome": world.biome_id(),
 		"hp": host.hp, "stats": stats.duplicate(true), "relics": temporary.duplicate(true),
@@ -75,6 +76,9 @@ static func prepare(data) -> Dictionary:
 	if data.current != world.current or data.biome != world.biome_id() or data.get("room") != world.room().room_id:
 		validation_error = "current room"
 		return {}
+	if not preload("res://exploration/rules.gd").valid(world, data.get("exploration", {}), data.cleared):
+		validation_error = "exploration"
+		return {}
 	var codec := Items.new()
 	var pack := Pack.new()
 	for slot in 2:
@@ -121,6 +125,7 @@ static func apply(host, data: Dictionary, prepared: Dictionary) -> void:
 	for node in data.history.slice(1):
 		world.resolve(world.current)
 		world.travel(node)
+	world.exploration = data.get("exploration", {}).duplicate()
 	host.load_room()
 	host.field.run = prepared.economy
 	host.gear = prepared.pack

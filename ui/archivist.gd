@@ -135,6 +135,9 @@ func statistics() -> void:
 		if key.ends_with("_ms"):
 			value = "%.1f min" % (stats[key] / 60000.0)
 		_text(rows, "%s    %s" % [key.trim_suffix("_ms").capitalize(), value])
+	_text(rows, "Secrets %d   •   Trials won %d" % [stats.get("secrets_found",0), stats.get("trials_won",0)])
+	for category in stats.get("secret_categories", {}):
+		_text(rows, category)
 	_text(rows, "Weapon usage • attacks")
 	for id in stats.weapon_usage:
 		_text(rows, "%s    %d" % [id.capitalize(), stats.weapon_usage[id]])

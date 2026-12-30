@@ -21,6 +21,14 @@ static func fresh() -> Dictionary:
 static func valid(data) -> bool:
 	if not data is Dictionary:
 		return false
+	for key in ["secrets_found", "trials_won"]:
+		if data.has(key) and (not data[key] is int or data[key] < 0):
+			return false
+	if not data.get("secret_categories", {}) is Dictionary:
+		return false
+	for category in data.get("secret_categories", {}):
+		if not category is String or data.secret_categories[category] != true:
+			return false
 	for key in COUNTERS:
 		if not data.get(key) is int or data[key] < 0:
 			return false

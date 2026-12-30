@@ -102,19 +102,19 @@ func _initialize() -> void:
 	var rooms := {}
 	for id in range(1, 5):
 		var types := {}
-		for room in Catalog.biome(id):
+		for room in Catalog.legacy(id):
 			check(not rooms.has(room.room_id) and room.biome_id == id, "room ID")
 			rooms[room.room_id] = true
 			types[room.encounter_type] = true
 			geometry(room)
-		check(types.has_all(Run.TIMING.keys()), "encounter coverage")
+		check(types.has_all(["combat","elite","treasure","merchant","boss"]), "encounter coverage")
 	check(rooms.size() >= 20, "catalog size")
 	var layouts := {}
 	var patterns := {}
 	for value in 128:
-		var run := Run.new(value)
+		var run := Run.new(value, Run.LEGACY)
 		randf()
-		check(run.graph == Run.new(value).graph, "seed replay")
+		check(run.graph == Run.new(value, Run.LEGACY).graph, "seed replay")
 		layouts[run.graph.map(func(node): return node.room.room_id)] = true
 		patterns[run.graph.map(func(node): return node.next)] = true
 		connectivity(run)

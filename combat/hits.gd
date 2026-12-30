@@ -13,6 +13,12 @@ static func resolve(game, reach: float, base_damage: int, slam: bool) -> void:
 		var forward: float = dx * game.facing
 		if enemy.hp <= 0 or absf(dx) > reach or (not slam and forward < -behind):
 			continue
+		var floor_y: float = enemy.get("floor_y", game.GROUND)
+		var vertical: float = floor_y - game.hero.y
+		if (slam and absf(vertical) > 12) or vertical < -35 or vertical > (78 if game.aerial else 58):
+			continue
+		if game.traversal.blocked(game.hero - Vector2(0, 22), Vector2(enemy.x, floor_y - 22)):
+			continue
 		var push := signf(dx) if slam else float(game.facing)
 		var damage := base_damage
 		if not slam and game.equipped == Weapons.HALBERD and forward < 46:
@@ -26,8 +32,8 @@ static func resolve(game, reach: float, base_damage: int, slam: bool) -> void:
 		if not slam and game.equipped == Weapons.RAPIER:
 			enemy.hurt *= .40
 			push *= .25
-		enemy.x = clampf(enemy.x + push * (8 if enemy.kind == 3 else 16), 30, game.WIDTH - 30)
-		game.burst(Vector2(enemy.x, game.GROUND - 30), Color("#f0c77e"))
+		enemy.x = game.traversal.limit_x(Vector2(enemy.x, floor_y), enemy.x + push * (8 if enemy.kind == 3 else 16), 30)
+		game.burst(Vector2(enemy.x, floor_y - 30), Color("#f0c77e"))
 		game.shake = 5 if damage >= 30 else 3
 		game.freeze = .055 if damage >= 30 else .025
 		if enemy.hp <= 0:

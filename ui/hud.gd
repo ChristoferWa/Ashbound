@@ -23,6 +23,7 @@ const LABELS := {"attack":"HIT", "jump":"JUMP", "loot":"LOOT", "parry":"PARRY", 
 @onready var game := get_parent() as Game
 
 func _physics_process(_delta: float) -> void:
+	position.y = -game.position.y
 	queue_redraw()
 
 func _text(center: Vector2, value: String, size: int, color: Color) -> void:
