@@ -68,5 +68,5 @@ func _draw() -> void:
 		var label: String = ai.attack
 		if enemy.kind == 3:
 			label = "P%d  %s" % [ai.phase, label]
-		draw_string(font, Vector2(clampf(origin.x - 56, 4, 516), floor_y - 104),
+		draw_string(font, Vector2(clampf(origin.x - 56, 4, camera.view_size().x - 124), floor_y - 104),
 			label, HORIZONTAL_ALIGNMENT_CENTER, 120, 13, Color("ffdb83"))

@@ -10,7 +10,6 @@ const PATTERNS := {
 const MATERIALS := {5:["ice","frozen"], 6:["moving"], 7:["stone"], 8:["phase","floating"]}
 var surfaces: Array[Surface] = []
 var fields: Array[Field] = []
-var camera_y := 0.0
 var ceiling := 0.0
 var floor_y := 300.0
 var width := 1120.0
@@ -57,10 +56,8 @@ func configure(game, data: Dictionary) -> void:
 	width = data.width
 	floor_y = data.ground_y
 	_spawn = data.spawn_points.player
-	camera_y = 0
 	ceiling = 0
 	grace = 1.0
-	game.position.y = 0
 	var config := descriptors(data)
 	enabled = not config.is_empty() or data.get("features", {}).get("vertical", false)
 	for i in data.enemies.size():
@@ -152,25 +149,18 @@ func advance(game, delta: float) -> void:
 func finish(game, delta: float) -> void:
 	if not enabled:
 		return
-	var safe := Rect2(0, 0, 640, 360)
+	var safe := Rect2(Vector2.ZERO, game.camera.screen)
 	var mobile = game.get_node_or_null("Mobile")
 	if mobile and mobile.safe.has_area():
 		safe = mobile.safe
-	var target := clampf(game.hero.y - safe.position.y - 156, ceiling, 0)
-	camera_y = lerpf(camera_y, target, 1.0 - exp(-7 * delta))
-	# Keep feet in view during a fast plunge and leave headroom on ascent.
-	camera_y = clampf(camera_y, game.hero.y - safe.end.y + 24, game.hero.y - safe.position.y - 72)
-	camera_y = clampf(camera_y, ceiling, 0)
-	game.position.y = -roundf(camera_y)
-	if is_instance_valid(game.art) and game.art.has_method("set_camera_y"):
-		game.art.set_camera_y(camera_y)
 	if grace > 0:
 		return
 	for hazard in fields:
 		if game.hp <= 0 or game.won:
 			break
-		var screen := hazard.feet - Vector2(game.camera_x, camera_y)
-		var visible := screen.x - hazard.radius > safe.position.x and screen.x + hazard.radius < safe.end.x
+		var screen: Vector2 = game.camera.world_to_screen(hazard.feet)
+		var reach: float = hazard.radius * game.camera.zoom
+		var visible := screen.x - reach > safe.position.x and screen.x + reach < safe.end.x
 		hazard.tick(game, delta, visible and screen.y >= safe.position.y + 48 and screen.y < safe.end.y)
 
 func slippery(feet: Vector2) -> bool:

@@ -76,7 +76,8 @@ func _process(delta: float) -> void:
 		layers[3].queue_redraw()
 
 func _paint(layer: Node2D, index: int) -> void:
-	var view := get_viewport_rect().size
+	# Visible world size. The parent carries the camera zoom.
+	var view := get_viewport_rect().size / get_global_transform().get_scale()
 	var y := roundi(ground_y)
 	if index < 3:
 		var span: float = view.x + maxf(0, width - view.x) * SPEEDS[index]
@@ -95,7 +96,7 @@ func _paint(layer: Node2D, index: int) -> void:
 	elif index == 3:
 		_effects(layer, y, view.x)
 	else:
-		_surface(layer, Rect2(0, y, width, maxf(0, view.y - y)))
+		_surface(layer, Rect2(0, y, width, maxf(180, view.y - y)))
 		for rect in platforms:
 			_surface(layer, rect)
 

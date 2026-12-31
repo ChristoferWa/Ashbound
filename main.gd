@@ -14,7 +14,13 @@ const WEAPONS := ["Greatsword", "Longsword", "Daggers", "Spear", "Warhammer", "A
 var room := 0
 var weapon := 0
 var rarity := 0
-var camera_x := 0.0
+var camera := preload("res://camera/rig.gd").new()
+# World x at the left edge of the view. Assigning cuts instead of easing.
+var camera_x: float:
+	get:
+		return camera.position.x
+	set(value):
+		camera.place(self, value)
 var parry := 0.0
 var combo_window := 0.0
 var attack_duration := 0.4
@@ -271,7 +277,7 @@ func _simulate(delta: float) -> void:
 		if clipped > hero.y:
 			hero.y = clipped
 			velocity.y = 0
-	camera_x = lerpf(camera_x,clampf(hero.x-270,0,WIDTH-640),minf(1,delta*7))
+	camera.track(self, delta)
 	traversal.finish(self, delta)
 	if hp <= 0:
 		return
