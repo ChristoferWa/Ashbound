@@ -4,7 +4,7 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
-	var game = load("res://main.tscn").instantiate()
+	var game = preload("res://tests/legacy_fixture.gd").create(preload("res://main.gd"))
 	root.add_child(game)
 	game.set_physics_process(false)
 	var touch := InputEventScreenTouch.new()

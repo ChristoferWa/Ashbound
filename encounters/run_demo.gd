@@ -1,6 +1,5 @@
 extends "res://combat/game.gd"
 
-const EnemyKinds = preload("res://enemies/expansion_090/kinds.gd")
 
 # Opt-in host for the existing three-room prototype. No project autoload.
 const Field = preload("res://encounters/field.gd")

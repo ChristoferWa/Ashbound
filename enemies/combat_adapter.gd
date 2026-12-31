@@ -62,11 +62,16 @@ func _draw() -> void:
 		var floor_y: float = enemy.get("floor_y", GROUND)
 		var origin := Vector2(enemy.x - camera_x, floor_y - (30 if enemy.kind == 1 else 3))
 		var lane := Vector2(enemy.dir * (ai.reach + ai.travel), 0)
-		var progress: float = 1.0 - ai.remaining / ai.anticipation
+		var progress: float = EnemyVisual.warning_progress(ai)
+		draw_line(origin, origin + lane, Color("100e20"), 7)
 		draw_line(origin, origin + lane, Color("a13c36"), 4)
 		draw_line(origin, origin + lane * progress, Color("ffdb83"), 4)
 		var label: String = ai.attack
 		if enemy.kind == 3:
+			if has_node("HUD"):
+				continue
 			label = "P%d  %s" % [ai.phase, label]
-		draw_string(font, Vector2(clampf(origin.x - 56, 4, 516), floor_y - 104),
+		var point := Vector2(clampf(origin.x - 56, 4, camera.view_size().x - 124), floor_y - 104)
+		draw_string_outline(font, point, label, HORIZONTAL_ALIGNMENT_CENTER, 120, 13, 4, Color("100e20"))
+		draw_string(font, point,
 			label, HORIZONTAL_ALIGNMENT_CENTER, 120, 13, Color("ffdb83"))
