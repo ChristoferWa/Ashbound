@@ -1,6 +1,7 @@
 # Save Integrity 0.9.2
 
-Correction of the findings in the independent review of PR #31 (decision: no go).
+Correction of the findings in two independent reviews of PR #31 (both: no go). The
+first covered `588b153`, the second `1505694`.
 How saving works in general is described in `persistence/README.md`.
 
 ## Scope
@@ -55,21 +56,51 @@ the original file byte for byte. No quarantine file is created.
 
 1. `Store.find_best` reads `save`, `save.pending` and `save.bak`. It writes nothing.
    One copy in an unknown newer format stops the load.
-2. A copy counts only if it can be migrated, has a valid profile, and
-   `can_restore_profile` of both services accepts it. The services answer with the
-   parser that `restore_profile` uses, so the rules cannot drift apart.
-3. The highest accepted generation wins. The services restore it. Still no file
-   has changed, so a refusal at this point is harmless too.
-4. `Store.recover` first stores every intact refused copy that is at least as new
-   (`save.refused.*`), then promotes a winning journal, then repairs `save.bak`.
-   If a step fails, saving stays disabled.
-5. The run is judged separately. An unusable run is quarantined and never costs
-   the profile.
-6. If a newer refused copy shows that the run has ended, the run is not revived.
-7. New commits are numbered past every intact copy.
-8. A commit is refused if the services would not accept it at the next start.
+2. A copy counts only if it can be migrated, has a valid profile, is accepted by
+   `can_restore_profile` of both services, and owns every relic it has paid for. The
+   answer depends on the copy alone, never on the account in memory.
+3. A copy that lacks a purchase or receipt that an accepted earlier copy has is refused.
+4. The highest remaining generation wins. Only if there is none, a second pass accepts
+   a copy whose lost relics are proven by its own ledger, and puts them back.
+5. Files older than what this session has already saved are refused.
+6. `save.refused.*` files that are at least as new as the winner are read again. They
+   take part in steps 8 and 9 as if they were still in their old place.
+7. `Store.recover` stores every refused copy that is at least as new, then promotes a
+   winning journal, then repairs `save.bak`. Only then are the services restored. If a
+   step fails, saving stays disabled and the services are as before.
+8. The run is judged separately. An unusable run, or one that has ended, is
+   quarantined and never costs the profile.
+9. New commits are numbered past every known copy.
+10. A commit is refused if the services would not accept it at the next start.
 
-## Findings
+A provider without `can_restore_profile` can only be asked by restoring it. It is
+restored before step 7 and put back if that step fails.
+
+### Stops during recovery
+
+The refused copy is on disk before its path is reused, and there is no separate
+recovery file that could be damaged or forgotten:
+
+| What must survive | Where it is |
+|---|---|
+| The highest generation | Name of `save.refused.g<N>.*`, valid even if the content is damaged |
+| That the run has ended | Content of that file, and `reason` in `run-quarantine.*` |
+| When this is over | The first save with a higher number makes the refused copy history |
+
+A truncated `save.refused.*` is written again as long as the original is in place. It
+is in place until the kept copy has been read back.
+
+## Rules for shards and ownership
+
+- `claims - prices - relic_spending + adjustment = balance`, always.
+- The ledger is the only owner of the balance. `ash_shards` is a copy of it. It counts
+  only when there is no ledger at all.
+- Every ID in `relic_spending` is owned. The reverse is allowed: relics may be owned
+  without a receipt.
+- Purchases, receipts and ownership are only ever added.
+- A receipt and its payment are in the same commit, or neither is.
+
+## Findings of the first review
 
 ### C1 – backup overwritten before the profile was accepted
 
@@ -118,9 +149,9 @@ the original file byte for byte. No quarantine file is created.
 ### M3 – balances and the ledger
 
 - **Reproduced:** 200 shards in the profile and 193 in the ledger became 193.
-- **Correction:** the higher balance is kept once, as an adjustment. A format 3 original
-  goes to `save.balance.*`. A value above the account limit is ignored in favour of
-  the ledger. Adjustments must be whole and within ±2^53.
+- **Correction:** first the higher balance, since the second review the ledger, see M6.
+  A format 3 original goes to `save.balance.*`. Adjustments must be whole and within
+  ±2^53.
 - **Not reproduced:** overflow, duplicate purchases, repeated migration credit and new
   charges after a price change were already refused or stable. `_prices` covers them.
 - The six historical prices are the only ones ever committed to
@@ -133,19 +164,133 @@ the original file byte for byte. No quarantine file is created.
 - **Reproduced:** when the host did not mount the world, Continue still returned true
   and the relics stayed replaced.
 - **Correction:** `Checkpoint.apply` mounts the world before it touches anything else and
-  reports the result. The relics are rolled back.
+  reports the result. The relics are rolled back. See 8C for a half mounted world.
 - **Tests:** `_atomic`, `_routers`.
+
+## Findings of the second review
+
+The tests are in `persistence/test_permanence.gd`. The case name is in brackets.
+
+### B1 – paid relics lost for good
+
+- **Cause:** each service judged its own part. A missing `owned` was an empty list, and
+  the receipts for the same relics were accepted next to it.
+- **Correction:** steps 2 to 4 above: `_paid_not_owned`, `_keeps` and `_repairable` in
+  `persistence/save_service.gd`. A receipt gives a relic back only if the ledger adds
+  up with it. If it only adds up because the migration adjusted it, the save is
+  refused and left alone. The original of a repaired save is kept as `save.account.*`.
+- **Why an older copy goes first:** it is complete without any reconstruction. The price
+  is the progress of the newer copy, which is kept in `save.refused.*`.
+- **Tests:** [ownership] 5 kinds of damage × 3 kinds of run × formats 2 and 3 × 3 places ×
+  with and without fallback, three starts each. [lost_ledger], [release].
+
+### B2 – an ended run came back after a stop
+
+- **Cause:** the highest generation and the refused copies were only known in memory.
+- **Correction:** `Store._read_kept`, `Store.kept`, `_ended_later`. See "Stops during
+  recovery". No new file or format.
+- **Tests:** [stops] every write and rename of a recovery, stopped before it, after 0, 1,
+  8, 31, 32, 33, half, all but one and all bytes, for all six placements, three starts
+  each. Also with the kept copy damaged or removed afterwards. [stops_other] does the
+  same for the B1 repair and for a settlement with a payout.
+
+### H3 – a failed load changed the live account
+
+- **Cause:** the services were restored before `recover`, and restoring an empty account
+  kept the old one.
+- **Correction:** recovery comes first. `restore_profile` replaces the whole account, also
+  with an empty one. `import_state` still refuses to drop live receipts. The protection
+  against rolled back files now compares with what this session has committed.
+- **Tests:** [reloads]
+
+### M5 – a receipt without its payment
+
+- **Cause:** `claim_reward` and `settle` raised `ash_shards`, and the commit replaced it
+  with the balance of the ledger.
+- **Correction:** `_pay`. With a ledger the reward goes through `grant_reward`, under the
+  run ID and the event ID. If the commit fails, the credit is taken back before anyone
+  hears of it. A provider with a balance but without `grant_reward` is refused.
+- **Tests:** [rewards], [release]
+
+### M6 – the higher of two balances won
+
+- **What history allows:** every release since 0.7.0 writes `ash_shards` from the ledger
+  in the same commit, and changing character copies both. No release has written a save
+  where a ledger and `ash_shards` differ. Without a ledger, `ash_shards` was the only
+  balance.
+- **Correction:** the ledger wins in both directions. The original is kept. A missing
+  ledger still adopts `ash_shards`, so 47 stays 47.
+- **Changed contract:** `test_recovery.gd`, `_two_balances`. 200 outside a ledger of 193
+  gave 200. It now gives 193. No other existing expectation was changed.
+- **Tests:** [balances]
+
+### L1 – generation overflow
+
+- **Correction:** 2^53 and above is not a number the game could have reached. Such a copy
+  loads, but the next save counts on from the highest sane number. Until the rename the
+  old save wins, so a stop leaves the state before the commit. A failed rename is
+  therefore reported as a failed save in this case.
+- **Tests:** [generations], [stops_other]
+
+### 8A – what proves that a run has ended
+
+Proof: a receipt for that run ID, a paid victory in the ledger, or a quarantine file that
+says so. Also a newer copy that holds another run, or that has no run and unreadable
+receipts. A newer copy with no run and readable receipts that do not mention it proves
+nothing: the run is kept. [proofs]
+
+### 8B – slots without a purchase history
+
+If the ledger is missing, the saved run itself shows that its slots were bought. The run
+may finish with them. `profile.unproven_slots` holds its ID until it ends. It gives no
+slots to a new run. Older builds ignore the field. [lost_ledger]
+
+### 8C – a half mounted world
+
+`Checkpoint.apply` now also requires the last step of `start_world` and of `load_room`.
+**This is not a rollback of the host.** A host that returns false may be half changed and
+has to be discarded, which the router does. What holds is that the relics, the
+statistics, the checkpoint and the files are unchanged. An error in a later callback is
+still not detected. [mounts]
+
+### 8D – application pause
+
+During recovery, with a waiting quarantine, after a purchase and after a settlement that
+could not be saved. No fault was found, before or after the correction. [pauses],
+[release]
 
 ## Test results
 
 Godot 4.5.1.stable.official.f62fdbde1, headless, a new `XDG_DATA_HOME` per script.
-44 of 44 scripts pass, without script or parse errors.
+45 of 45 scripts pass, without script or parse errors.
 
-- `test_integrity.gd`: 800 checks, 0 failures (549 before; the same cases now also
-  run on 0.9.1).
-- `test_recovery.gd`: 1082 checks, 0 failures. On the merge `bef4916`, before the
-  correction, 423 of 1078 checks failed.
-- Both were run twice on empty user data.
+- `test_permanence.gd`: 29763 checks, 0 failures. On `1505694`: 31613 checks, 5545
+  failures (the number differs because the old code makes other writes to stop at).
+- `test_integrity.gd`: 800 checks, 0 failures.
+- `test_recovery.gd`: 1082 checks, 0 failures. On `bef4916` 423 of 1078 failed.
+
+| Case in `test_permanence.gd` | Checks | Failures now | Failures on `1505694` |
+|---|---|---|---|
+| ownership (B1) | 6717 | 0 | 1796 |
+| lost_ledger (B1, 8B) | 415 | 0 | 291 |
+| proofs (8A) | 721 | 0 | 10 |
+| stops (B2) | 15140 | 0 | 742 |
+| stops_other (B1, L1) | 5224 | 0 | 2500 of 7084 |
+| reloads (H3) | 185 | 0 | 93 |
+| rewards (M5) | 48 | 0 | 23 |
+| balances (M6) | 316 | 0 | 27 |
+| generations (L1) | 921 | 0 | 57 |
+| mounts (8C) | 8 | 0 | 4 |
+| pauses (8D) | 44 | 0 | 0 |
+| release | 24 | 0 | 2 of 14 |
+
+Twelve safeguards were removed one at a time, by hand. Each time the case for it failed.
+
+A save written by the 0.9.1 code (`9bd8e7c`) in its own user directory was opened there by
+this version through the release router: Continue worked in three starts, with the same
+history, health, gold, relics and 193 shards.
+
+"Before" and "After" in the table are the first correction.
 
 | Script | Before | After | Leaked resources, before → after |
 |---|---|---|---|
@@ -172,6 +317,7 @@ Godot 4.5.1.stable.official.f62fdbde1, headless, a new `XDG_DATA_HOME` per scrip
 | `persistence/test_campaign.gd` | pass | pass | 0 → 0 |
 | `persistence/test_integrity.gd` | pass | pass | 42 → 0 |
 | `persistence/test_recovery.gd` | new | pass | – → 0 |
+| `persistence/test_permanence.gd` | – | new, pass | – → 0 |
 | `persistence/test_save.gd` | pass | pass | 0 → 0 |
 | `progression/test_progression.gd` | pass | pass | 0 → 0 |
 | `release/test_departure.gd` | pass | pass | 0 → 0 |
@@ -195,7 +341,8 @@ Godot 4.5.1.stable.official.f62fdbde1, headless, a new `XDG_DATA_HOME` per scrip
 | `world/test_run.gd` | pass | pass | 0 → 0 |
 
 `test_recovery.gd` prints one expected warning, "Could not restore checkpoint. Save
-retained.", from the case where Continue has to fail.
+retained.", from the case where Continue has to fail. `test_permanence.gd` prints "Write
+failed. Reload before retrying." for the settlements it blocks.
 
 ## Leaked resources
 
@@ -213,6 +360,7 @@ and `items/test_affixes.gd`. They are unrelated and were left alone.
 
 Simulated on Linux, headless:
 
+- Stops at every write of a recovery and of a settlement, see B2.
 - Stops at 17 points of a commit, twice each: truncated and complete journal, before and
   after the backup, before and after rename. The balance is paid exactly once.
 - `save.pending`, `save.bak`, quarantine and refused paths that cannot be written.
@@ -237,7 +385,20 @@ Simulated on Linux, headless:
 - The player is not told when an older copy has taken over. It is only a warning
   signal.
 - A file with a damaged checksum is not kept when an older copy takes over.
-- A script error inside a callback of the host during Continue is not detected.
+- A script error in a callback of the host after the world is mounted is not detected
+  during Continue. A host that failed may be half changed and must be discarded.
+- If the purchase history is lost and no other copy has it, the shards and relics stay
+  but the upgrades cannot be proven and are gone. The original is in `save.account.*`.
+- If the relics list is lost in the only copy, relics that never had a receipt cannot be
+  known. No release has created such relics.
+- If the only copy lacks paid relics and its ledger did not add up before the migration,
+  it is refused. The player then cannot play until the file is repaired by hand.
+- A format 2 ledger whose own balance does not fit its history keeps that balance, as an
+  adjustment. Two existing tests require this. No release could load such a save.
+- Files that were rolled back while the game runs are refused until the next start. Then
+  they are accepted: nothing outside the directory remembers what was there before.
+- If the refused copy is destroyed after its path was reused, but before the quarantine
+  file is written, nothing is left to tell that the run had ended.
 - Kept originals are never deleted.
 
 ## Commands
@@ -254,5 +415,7 @@ done
 ```
 
 Also search the output for `SCRIPT ERROR` and `Parse Error`. To see the findings in the
-old code, copy `persistence/test_recovery.gd`, `persistence/test_integrity.gd` and the
+old code, copy `persistence/test_permanence.gd` into a worktree of `1505694`, import and run
+it. One case can be run alone: `-s persistence/test_permanence.gd -- stops`. For the
+first review, copy `persistence/test_recovery.gd`, `persistence/test_integrity.gd` and the
 fixtures into a worktree of `bef4916`, import, and run `test_recovery.gd`.

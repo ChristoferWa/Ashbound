@@ -29,7 +29,10 @@ autoload or run gold/material conversion.
   change freely, and IDs that left the catalog stay owned but inactive.
   Schema 1 is still accepted, see `persistence/README.md` for migrations.
 - `can_restore_profile(data)` checks a payload without changing the account.
-  `with_saved_balance(data, shards)` adds shards that only the save knew about.
+  `with_saved_balance(data, shards)` opens a ledger for a save that had none. Next
+  to a ledger, `shards` is ignored.
+- `restore_profile(data)` replaces the whole account, also with an empty one. The
+  save service uses it. `import_state` refuses to drop live receipts or purchases.
   `purchased(id)` also covers upgrades that left the catalog, `owns(id)` does not.
 - Call on the main thread. `balance()`, `owns(id)`, `can_purchase(id)`
   and `purchase(id)` are the hub API. A rejected purchase or duplicate

@@ -62,8 +62,8 @@ Treat `checkpoint` as read-only. The sample host handles the following calls.
 | `capture_checkpoint(host)` | After room entry, clear or a cleared-room transaction. Rejects partial kills, history rollback and dead hosts. |
 | `has_checkpoint()` | Decide whether to offer Continue. |
 | `restore_checkpoint(host, service.checkpoint)` | On explicit Continue with the host paused. |
-| `claim_reward(run_id, event_id, shards)` | For independent permanent rewards. Use the same stable event ID on every retry. |
-| `settle(run_id, outcome, shards)` | Synchronously on death or victory before showing results. |
+| `claim_reward(run_id, event_id, shards)` | For independent permanent rewards. Use the same stable event ID on every retry. True means paid and saved, exactly once. |
+| `settle(run_id, outcome, shards)` | Synchronously on death or victory before showing results. `shards` is the ledger event named after the outcome. If the campaign already paid the same amount for it, nothing is added. A different amount is refused. |
 | `clear_checkpoint()` | After explicit abandon confirmation. |
 
 After `load_profile()`, show `quarantine_notice` to the player when it is not
@@ -95,14 +95,21 @@ scene to the tree. The standalone service exposes the same ports as
   relic state unchanged, and the host world is then left unchanged too.
   Optional `can_restore_run(data) -> bool` lets loading quarantine a run
   whose relic state is unusable. It must not depend on synchronized slots.
+- `restore_profile` replaces everything, also with an empty profile. It may be
+  called with an earlier `serialize_profile()` to undo a load or a reward.
 - Both may implement `can_restore_profile(data) -> bool`. It must give the
-  answer `restore_profile` would, without changing anything. Loading then falls
-  back to an older copy that is accepted. Without it a refusal stops the load.
-  Either way no file has been changed when a service refuses.
+  answer `restore_profile` would, from `data` alone and without changing
+  anything. Loading then falls back to an older copy that is accepted, and
+  restores the service only after the files are repaired. Without it a refusal
+  stops the load before any file has changed.
 - Set `boss_reward_for(room_id, progression_depth)` and `reward_for(outcome, stats)`
   to pure callables returning nonnegative integer shards. Default is zero.
   Settlement awards exclude boss payouts already claimed by room ID.
-  The service owns the shard balance. Do not separately credit it.
+  If progression serializes a `balance`, it owns the shards and must have
+  `grant_reward(run_id, event_id, shards) -> bool`, otherwise rewards above
+  zero are refused before anything changes. Without a `balance` the profile
+  owns them. Do not pay the same reward here and through a campaign hook with
+  another event ID: they count as two rewards.
   Achievement conditions and progression purchases belong to their
   providers. Update the profile and call save_profile after those changes.
 - The current adapter bridges 0.6.1's private economy dictionaries,
@@ -125,11 +132,12 @@ This detects corruption and does not provide tamper resistance.
    intact, then rename the journal over `save` in the same directory.
 3. At startup read all candidates without changing any file. A candidate counts
    only if the envelope, the profile **and** the progression and relic services
-   accept it. Select the highest such generation, restore the services, and only
-   then promote a winning journal and repair stale backup data. Settlement
-   records the reward, statistics, run ID and empty checkpoint together.
-   A precommit interruption leaves the old boundary playable. A postcommit
-   interruption cannot apply the same award twice.
+   accept it, every paid relic is owned, and it has kept every purchase and
+   receipt of the older candidates. Select the highest such generation, then
+   promote a winning journal and repair stale backup data, and only then restore
+   the services. Settlement records the reward, statistics, run ID and empty
+   checkpoint together. A precommit interruption leaves the old boundary
+   playable. A postcommit interruption cannot apply the same award twice.
 4. Unknown newer versions block loading and writing. If all copies are bad,
    retain the files for recovery. Never call reset or delete files as an
    error fallback.
@@ -141,6 +149,10 @@ This detects corruption and does not provide tamper resistance.
    nothing is changed and saving stays disabled. If the newer copy shows that
    the older copy's run has ended, that run is quarantined, not revived. Its
    payout exists only in the refused file. Later saves are numbered past it.
+   All of this holds if the game stops anywhere on the way: until a save with
+   a higher number exists, the refused file is read again at every start.
+7. If no candidate is consistent, one that only lost relics it has paid for is
+   repaired from its ledger. See `docs/SAVE_INTEGRITY_092.md`.
 
 ### Files
 
@@ -151,9 +163,11 @@ This detects corruption and does not provide tamper resistance.
 | `save.v<N>.g<generation>.<hash>` | The complete save as it was before format N was upgraded. |
 | `save.refused.g<generation>.<hash>` | An intact save whose profile this build could not use. |
 | `save.balance.g<generation>.<hash>` | A format 3 save whose two shard balances differed. |
+| `save.account.g<generation>.<hash>` | A save that had lost paid relics or its purchase history. |
 
-All use the same digest format. The game never reads the last four back and
-never deletes them. They must be stored before the save itself is replaced. If
+All use the same digest format. The game never restores the kept files and
+never deletes them. It only reads generations, ended runs and quarantine
+reasons from them. Do not delete `save.refused.*` before the next save. They must be stored before the save itself is replaced. If
 that fails, `commit` returns false and the original save stays in place.
 Repeating the same load reuses the same file.
 
@@ -194,7 +208,7 @@ The profile stores the balance twice, as `ash_shards` and in the ledger. A
 missing `progression`, `{}` and `{"unlocks": []}` all mean that there was no
 ledger yet: `ash_shards` becomes the opening `adjustment`. Any other payload
 without a version is refused before anything is written. If both balances exist
-and differ, the higher one is kept. `diagnostics` and the log mention it.
+and differ, the ledger is right. `diagnostics` and the log mention it.
 
 To add a format:
 
@@ -226,7 +240,8 @@ To add a format:
 - Quarantined runs cannot be resumed from inside the game.
 - A file with a damaged checksum is not copied before an older copy takes over.
   An interrupted write leaves exactly such a file.
-- Continue cannot detect a script error inside a callback of the host scene.
+- Continue notices a world that did not finish loading, but cannot undo it. The
+  host must be discarded. Later script errors in the host are not noticed.
 
 Godot flush and same-directory replacement provide process interruption
 recovery. Complete storage loss or device power failure before OS writeback
@@ -243,11 +258,12 @@ timeout 30 godot --headless -s persistence/test_save.gd
 timeout 30 godot --headless -s persistence/test_campaign.gd
 timeout 120 godot --headless -s persistence/test_integrity.gd
 timeout 120 godot --headless -s persistence/test_recovery.gd
+timeout 120 godot --headless -s persistence/test_permanence.gd
 ```
 
-The last two also open the release scene on `user://ashbound/`. If the
-directory exists, `test_integrity.gd` skips that case and `test_recovery.gd`
-fails. Set `XDG_DATA_HOME` to an empty directory first. Script errors in its output are failures too.
+The last three also open the release scene on `user://ashbound/`. If the
+directory exists, `test_integrity.gd` skips that case and the other two
+fail. Set `XDG_DATA_HOME` to an empty directory first. Script errors in its output are failures too.
 
 For Android QA, background and force-stop during combat, after buying,
 at a route fork and during results. Confirm the entry snapshot, sold flags,
