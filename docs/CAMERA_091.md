@@ -11,7 +11,7 @@ controls. Combat, saves, room data and generators are unchanged.
 | World shown ahead, running left | about 244 px | about 364 px |
 | Vertical scroll | tall rooms only | all campaign rooms |
 
-The joystick covers y 242 to 338. In 0.9.0 it hid the hero at every room
+The default 96-unit joystick target covers y 264 to 360. In 0.9.0 it hid the hero at every room
 entrance. The hero now stands above it.
 
 ## Screenshots
@@ -90,15 +90,15 @@ start without leftover scroll, lookahead or easing.
   adjust `FLOOR_LINE`.
 - **Combat visuals:** draw at `point - Vector2(camera_x, 0)` on the root or a
   child of it. Never multiply by zoom.
-- **Screen text from a world node**, such as the boss nameplate:
+- **Screen text from a world node**, such as VANQUISHED:
 
   ```gdscript
   draw_set_transform_matrix(camera.screen_space())
   # Draw in viewport coordinates.
   draw_set_transform_matrix(Transform2D.IDENTITY)
   ```
-- **World labels on a CanvasLayer**, such as damage numbers: position them with
-  `camera.world_to_screen()` every frame. The game has no damage numbers yet.
+- **World labels on a CanvasLayer**, if added: position them with
+  `camera.world_to_screen()` every frame. Damage numbers currently draw in world space.
 
 ## Tests
 
@@ -106,6 +106,7 @@ start without leftover scroll, lookahead or easing.
 export XDG_DATA_HOME="$(mktemp -d)"
 godot --headless --path . --import
 godot --headless --path . -s tests/camera/test_camera.gd
+godot --headless --path . -s tests/camera/test_hazards.gd
 xvfb-run godot --path . --rendering-driver opengl3 --resolution 640x360 -s tests/camera/alignment.gd
 xvfb-run godot --path . --rendering-driver opengl3 --resolution 1280x720 -s tests/camera/capture.gd -- <directory>
 ```
@@ -122,9 +123,8 @@ every trap and hazard warning, a boss zone and the boss nameplate.
   must be adapted first.
 - **Pixels are not all the same size.** At 1080p one world pixel covers 2.75
   screen pixels. A zoom that keeps them even would be 1 or 2/3.
-- **More hazards run at once.** Hazards in biomes 5 to 8 only run while
-  fully on screen, and the wider view shows more of them. Damage, timing and size are
-  unchanged.
+- Hazards at the edge can be visible before their timers start. The rig
+  reproduces the 0.9.0 activation window independently from rendering.
 - Labels on enemy attacks are 8% smaller.
 - Not tested on an Android device.
-- CI does not run the two new test scripts yet.
+- Android CI runs tracking and hazard checks headlessly and alignment under Xvfb.
