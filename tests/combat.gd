@@ -14,14 +14,14 @@ func _touch(index: int, action: String, pressed := true) -> void:
 	game._input(event)
 
 func _run() -> void:
-	game = load("res://main.tscn").instantiate()
+	game = preload("res://tests/legacy_fixture.gd").create(preload("res://combat/game.gd"))
 	root.add_child(game)
 	game.set_physics_process(false)
 	for id in 6:
 		game.reset_game()
 		game.drops.append({"x": game.hero.x, "weapon": id, "rarity": 0})
 		game.perform("loot")
-		assert(game.equipped == id and game.weapon == Weapons.VISUAL[id])
+		assert(game.equipped == id and game.weapon == id)
 		var target: Dictionary = game.enemies[0]
 		target.hp = 500
 		target.timer = -10
@@ -55,7 +55,7 @@ func _run() -> void:
 	assert(game.hp == 100 and game.parry == 0 and game.invulnerable > 0)
 	game.invulnerable = 0
 	game.hurt_player(10)
-	assert(game.hp == 97)
+	assert(game.hp == 92)
 	_touch(1, "parry", false)
 	assert(not game.guarding and game.fingers[0] == "right")
 	game.reset_game()
@@ -82,15 +82,15 @@ func _run() -> void:
 	game.reset_game()
 	game.hero = Vector2(220, 210)
 	game.jumps = 1
-	game.perform("parry")
+	_touch(0, "parry")
 	game.perform("attack")
 	game._simulate(.05)
 	assert(game.hero.y == 225 and not game.plunging)
 	game.reset_game()
-	game.perform("parry")
+	_touch(0, "parry")
 	game._simulate(.15)
 	game.hurt_player(25)
-	assert(game.hp == 92)
+	assert(game.hp == 80)
 	game.reset_game()
 	game.hero.x = 150
 	game.enemies[0].x = 125
@@ -103,9 +103,10 @@ func _run() -> void:
 	game._simulate(.7)
 	game.enemies[1].x = 180
 	game.enemies[1].hp = 1
+	game.loot = game.Loot.new(2)
 	game.perform("attack")
 	assert(game.combo == 1)
 	game._simulate(.21)
-	assert(game.drops.size() == 1 and game.drops[0].weapon in [1,2,3,4,5])
+	assert(game.drops.size() == 1 and game.drops[0].weapon == Weapons.DAGGERS)
 	print("Combat passed")
 	quit()

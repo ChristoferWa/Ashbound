@@ -93,5 +93,6 @@ func paint(canvas: Node2D, enemy: Dictionary, feet: Vector2) -> void:
 		var bar := anchor-Vector2(16,45)
 		canvas.draw_rect(Rect2(bar,Vector2(32,3)),Color("3a2831"))
 		canvas.draw_rect(Rect2(bar,Vector2(32.0*enemy.hp/enemy.max_hp,3)),Color("c25858"))
+		warning(canvas, ai, bar + Vector2(16,5))
 		if enemy.get("elite",false):
 			canvas.draw_string(ThemeDB.fallback_font,bar-Vector2(0,4),"ELITE",HORIZONTAL_ALIGNMENT_LEFT,-1,10,Color("ffdca0"))

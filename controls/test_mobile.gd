@@ -1,7 +1,7 @@
 extends SceneTree
 
 const Layout = preload("res://settings/layout.gd")
-const Scene = preload("res://controls/mobile_game.tscn")
+const Scene = preload("res://main.tscn")
 var failed := false
 var path := "user://test-touch-%d.cfg" % OS.get_process_id()
 
@@ -38,7 +38,12 @@ func run() -> void:
 	for id in mobile.layout.entries:
 		var c: Vector3 = mobile.layout.circle(id, mobile.area)
 		points[id] = Vector2(c.x, c.y)
-		check(mobile.hit(points[id]) == id, "default hit " + id)
+		if id == "interact":
+			check(mobile.hit(points[id]) == (id if mobile.context_label != "" else ""), "context visibility")
+		else:
+			check(mobile.hit(points[id]) == id, "default hit " + id)
+	points.left = points.joystick - Vector2(30,0)
+	points.right = points.joystick + Vector2(30,0)
 	touch(1, points.left)
 	touch(2, points.jump)
 	drag(2, points.jump)
@@ -46,8 +51,13 @@ func run() -> void:
 	drag(1, points.right)
 	check(mobile.is_held("right") and not mobile.is_held("left"), "slide")
 	touch(3, points.right)
+	check(mobile.joystick_finger == 1, "joystick retains owner")
+	drag(2, points.bash)
+	drag(3, points.bash)
+	drag(2, Vector2.ZERO)
+	check(mobile.is_held("bash"), "second holder")
 	touch(1, points.right, false)
-	check(mobile.is_held("right"), "second holder")
+	check(not mobile.is_held("right"), "joystick release")
 	drag(3, Vector2.ZERO)
 	drag(3, points.bash)
 	check(mobile.is_held("bash"), "custom action")
@@ -84,15 +94,20 @@ func run() -> void:
 	for kind in ["weapon", "shield", "material", "currency"]:
 		mobile.nearby(kind, 1)
 	check(collected == ["material", "currency"], "auto eligibility")
-	game.drops.append({"x": game.hero.x, "weapon": 1, "rarity": 1})
-	touch(6, points.loot)
+	var item_drop = game.Loot.catalog[1].duplicate(true)
+	item_drop.rarity = 1
+	game.drops.append({"x": game.hero.x, "weapon": 1, "rarity": 1, "item":item_drop})
+	mobile._process(0)
+	check(mobile.hit(points.interact) == "interact", "visible loot action")
+	touch(6, points.interact)
 	check(paused and game.weapon == 0, "compare first")
 	mobile.get_node("Comparison/Keep").pressed.emit()
 	check(game.drops.size() == 1 and not paused, "decline")
-	touch(7, points.loot)
+	touch(7, points.interact)
 	mobile.get_node("Comparison/Take").pressed.emit()
 	check(game.weapon == 1 and game.drops.is_empty(), "equip")
 	game.free()
+	await process_frame
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	print("Mobile tests ", "FAILED" if failed else "passed")
 	quit(int(failed))

@@ -34,20 +34,13 @@ func paint(g: Node2D, e: Dictionary, feet: Vector2) -> void:
 		return
 	var wind: bool = b.state == b.State.WINDUP
 	var active: bool = b.state == b.State.ACTIVE
-	var progress: float = 1-b.remaining/b.anticipation if wind else 0.0
-	var label: String = b.attack if wind else ""
-	if b.state == b.State.RECOVER:
-		label = "Broken" if b.interrupted else ("Exposed" if kind == 41 else "")
-	g.draw_rect(Rect2(137,35,366,29),Color("100e20"))
-	g.draw_string(g.font,Vector2(140,50),"The %s   ·   P%d   %s" % [Kinds.IDS[kind].capitalize(),b.phase,label],1,360,13,tint)
-	g.draw_line(Vector2(143,58),Vector2(143+354.0*e.hp/e.max_hp,58),tint,5)
-	if kind < 44:
-		g.draw_line(Vector2(320,54),Vector2(320,62),Color.WHITE,2)
+	var progress: float = warning_progress(b)
 	for z in b.zones:
 		var base := Vector2(z.x-g.camera_x,g.GROUND)
 		var left := base-Vector2(z.radius,0)
 		var right := base+Vector2(z.radius,0)
 		g.draw_rect(Rect2(left-Vector2(0,z.height),Vector2(z.radius*2,z.height)),Color(tint,.16 if wind else .42))
+		g.draw_line(left,right,Color("100e20"),7)
 		g.draw_line(left,right,tint,4)
 		g.draw_line(left,left.lerp(right,progress if wind else 1.0),Color.WHITE,2)
 		if wind:
