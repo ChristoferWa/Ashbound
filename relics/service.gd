@@ -15,6 +15,8 @@ const MAX_SLOTS := 2
 var _capacity := 0
 # Includes slots from retired upgrades. Only a run started with them may use it.
 var _run_capacity := 0
+# Slots the saved run itself proves, for a save that lost the purchase history.
+var run_slots := 0
 # Active relics. _equipped also names those retired since the run started, so
 # that the save keeps them. Only _loadout may decide an effect.
 var _loadout := []
@@ -50,7 +52,7 @@ func serialize_run() -> Dictionary:
 
 # Checks everything first. A rejected payload leaves the current run alone.
 func restore_run(data: Dictionary) -> bool:
-	if _parse_run(data).is_empty() or _active(data.ids).size() > _run_capacity:
+	if _parse_run(data).is_empty() or _active(data.ids).size() > maxi(_run_capacity, run_slots):
 		return false
 	end_run()
 	return restore(data)
@@ -205,7 +207,7 @@ func restore(data: Dictionary) -> bool:
 	if _running:
 		return false
 	var r := _parse_run(data)
-	if r.is_empty() or _active(data.ids).size() > _run_capacity:
+	if r.is_empty() or _active(data.ids).size() > maxi(_run_capacity, run_slots):
 		return false
 	_running = true
 	_equipped = data.ids.duplicate()

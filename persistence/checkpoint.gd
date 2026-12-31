@@ -130,14 +130,16 @@ static func host_weapon_index(item) -> int:
 	return -1
 
 
-# False if the host did not mount the world, then nothing else has changed.
-# Errors inside the callbacks of the host are not visible here.
+# False if the host did not mount the whole world. Then the host may be half
+# changed and must be discarded or started over, as the release router does.
+# Nothing outside the host has changed. An error in the middle of start_world
+# shows as a missing last step. Other script errors are not visible here.
 static func apply(host, data: Dictionary, prepared: Dictionary) -> bool:
 	# Mount the validated graph, including exploration receipts.
 	var world: World = prepared.world
 	world.exploration = data.get("exploration", {}).duplicate()
 	host.start_world(world)
-	if host.campaign != world:
+	if host.campaign != world or world._entered != world.current or host.field._room != world.room().room_id:
 		return false
 	if host.get("ability"):
 		host.ability = Ability.new()

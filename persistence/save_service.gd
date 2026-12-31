@@ -7,6 +7,7 @@ const Checkpoint = preload("checkpoint.gd")
 const Ledger = preload("res://statistics/ledger.gd")
 const Migrations = preload("migrations.gd")
 const VERSION := Migrations.LATEST
+const MAX_SHARDS := 2147483647
 signal warning(message: String)
 # The run is stored separately and the save was written without it.
 signal quarantine_finished(message: String)
@@ -23,6 +24,9 @@ var quarantine_notice := ""
 # The run is unusable but could not be set aside yet. Nothing can be saved.
 var quarantine_pending := false
 var _quarantine_reason := ""
+# The profile this session last loaded or saved. Only that, never live state,
+# protects against files that have been rolled back since.
+var _committed := {}
 # What the last load found odd but could handle. For logs and tests.
 var diagnostics := PackedStringArray()
 
@@ -115,8 +119,82 @@ func _openable(data: Dictionary) -> bool:
 	return Migrations.upgrade(data) and _valid_profile(data.profile) and _services_accept(data.profile)
 
 
+# Only when no copy is consistent: paid relics that the ownership list lost come
+# back if the ledger proves the payment. A ledger that only balances because the
+# migration adjusted it proves nothing, so such a save stays closed.
+func _repairable(data: Dictionary) -> bool:
+	var old: bool = data.get("version") is int and data.version < VERSION
+	if not Migrations.upgrade(data) or not _valid_profile(data.profile):
+		return false
+	var missing := _paid_not_owned(data.profile)
+	if missing.is_empty() or (old and not is_same(data.profile.progression.get("adjustment"), 0)):
+		return false
+	var owned = data.profile.relics.get("owned", [])
+	if not owned is Array:
+		return false
+	data.profile.relics.owned = owned + missing
+	return _services_accept(data.profile)
+
+
+# Relics with a receipt in the ledger that the relic service does not own. No
+# release ever wrote that: a purchase saves both sides together. Relics owned
+# without a receipt are fine.
+func _paid_not_owned(p: Dictionary) -> Array:
+	if not _own_progression() or not _own_relics() or not p.progression.get("relic_spending") is Dictionary:
+		return []
+	var owned = p.relics.get("owned", [])
+	return p.progression.relic_spending.keys().filter(func(id): return not owned is Array or id not in owned)
+
+
+# Rules about what a payload means only hold for the services of this game.
+# Others may have a schema where things can disappear.
+func _own_progression() -> bool:
+	return progression != null and progression.has_method("has_ledger")
+
+
+func _own_relics() -> bool:
+	return relics != null and relics.has_method("run_fits")
+
+
+# Purchases and receipts are only ever added. A copy that lacks one that an
+# earlier copy still has is damaged, however new it is.
+func _keeps(copy: Dictionary, earlier: Dictionary) -> bool:
+	var a: Dictionary = copy.profile
+	var b: Dictionary = earlier.profile
+	for key in ["settled", "claims", "achievements", "weapon_discoveries"]:
+		if not a.get(key, {}).has_all(b.get(key, {}).keys()):
+			return false
+	if _own_relics() and not _names(a, ["relics", "owned"]).has_all(_names(b, ["relics", "owned"]).keys()):
+		return false
+	if not _own_progression():
+		return true
+	for path in [["progression", "owned"], ["progression", "relic_spending"]]:
+		if not _names(a, path).has_all(_names(b, path).keys()):
+			return false
+	var paid := _names(a, ["progression", "claims"])
+	var before := _names(b, ["progression", "claims"])
+	for run in before:
+		if before[run] is Dictionary and not (paid.get(run) is Dictionary and paid[run].has_all(before[run].keys())):
+			return false
+	return true
+
+
+static func _names(p: Dictionary, path: Array) -> Dictionary:
+	var value = p.get(path[0], {}).get(path[1])
+	if value is Dictionary:
+		return value
+	var result := {}
+	if value is Array:
+		for id in value:
+			result[id] = true
+	return result
+
+
 # Asks the services themselves, so there is no second set of rules to maintain.
+# Only the payment of a relic concerns both.
 func _services_accept(p: Dictionary) -> bool:
+	if not _paid_not_owned(p).is_empty():
+		return false
 	if progression and progression.has_method("can_restore_profile") and not progression.can_restore_profile(_account_state(p)):
 		return false
 	return not relics or not relics.has_method("can_restore_profile") or relics.can_restore_profile(p.relics)
@@ -126,35 +204,42 @@ func _services_accept(p: Dictionary) -> bool:
 # other providers stay untouched.
 func _account_state(p: Dictionary) -> Dictionary:
 	var state: Dictionary = p.progression.duplicate(true)
-	return progression.with_saved_balance(state, p.ash_shards) if progression.has_method("with_saved_balance") else state
+	return progression.with_saved_balance(state, p.ash_shards) if _own_progression() else state
 
 
 func load_profile() -> bool:
 	_ready_to_save = false
 	quarantine_notice = ""
 	diagnostics.clear()
-	var data := store.find_best(VERSION, _openable)
+	var data := store.find_best(VERSION, _openable, _keeps)
+	if data.is_empty() and not store.message.is_empty():
+		data = store.find_best(VERSION, _repairable, _keeps)
 	if not store.message.is_empty():
 		warning.emit(store.message)
 		return false
-	# No file has changed yet. A provider without can_restore_profile may still
-	# refuse here, and then every copy stays as it is.
 	var loaded: Dictionary = data.get("profile", defaults())
-	if relics and not relics.restore_profile(loaded.relics.duplicate(true)):
-		warning.emit("Relic data could not be restored.")
+	if not _committed.is_empty() and not _keeps({"profile": loaded}, {"profile": _committed}):
+		warning.emit("The save files are older than this session. Files preserved. Restart to use them.")
 		return false
-	if progression and not progression.restore_profile(_account_state(loaded)):
-		warning.emit("Progression data could not be restored.")
+	# The files are repaired before the services see anything, so a failed load
+	# leaves the live state alone. A provider that cannot be asked in advance has
+	# to try first instead: if it refuses, every copy stays as it is.
+	var before := []
+	if not _install(loaded, false, before):
 		return false
 	var recovered := store.recover()
 	if not store.message.is_empty():
 		warning.emit(store.message)
 	if not recovered:
+		_uninstall(before)
+		return false
+	if not _install(loaded, true, before):
 		return false
 	var original := store.original()
 	if not original.is_empty():
-		_check_balances(original, loaded)
+		_check_account(original, loaded)
 	profile = loaded
+	_committed = loaded.duplicate(true)
 	checkpoint = {}
 	run_stats = Ledger.fresh()
 	quarantine_pending = false
@@ -162,6 +247,7 @@ func load_profile() -> bool:
 	var run = data.get("run")
 	if run == null:
 		run = {}
+	_grant_slots(run)
 	var problem := _run_blocker(run)
 	if problem.is_empty():
 		checkpoint = run
@@ -169,6 +255,43 @@ func load_profile() -> bool:
 	else:
 		_quarantine(original, problem)
 	return true
+
+
+# Restores the services that can (or cannot) be asked in advance. All or nothing.
+func _install(p: Dictionary, asked: bool, before: Array) -> bool:
+	for service in [relics, progression]:
+		if not service or service.has_method("can_restore_profile") != asked:
+			continue
+		var state: Dictionary = service.serialize_profile()
+		var next: Dictionary = p.relics.duplicate(true) if is_same(service, relics) else _account_state(p)
+		if not service.restore_profile(next):
+			_uninstall(before)
+			warning.emit(("Relic" if is_same(service, relics) else "Progression") + " data could not be restored.")
+			return false
+		before.append([service, state])
+	return true
+
+
+func _uninstall(before: Array) -> void:
+	for row in before:
+		row[0].restore_profile(row[1])
+
+
+# Without any purchase history nothing can tell which slots were bought, except
+# the run: it could not have started without them. The first save writes a new
+# ledger, so the profile remembers this until the run ends.
+func _grant_slots(run) -> void:
+	if not _own_relics():
+		return
+	relics.run_slots = 0
+	if not profile.get("unproven_slots") is String:
+		profile.erase("unproven_slots")
+	if not _valid_run(run, profile) or run.is_empty() or not relics.can_restore_run(run.relics):
+		return
+	if _own_progression() and not progression.has_ledger(profile.progression):
+		profile.unproven_slots = run.run_id
+	if profile.get("unproven_slots") == run.run_id:
+		relics.run_slots = run.relics.ids.size()
 
 
 # Why this run can never be continued with the loaded profile, or nothing.
@@ -184,32 +307,60 @@ func _run_blocker(run) -> String:
 		return ""
 	if relics.has_method("can_restore_run") and not relics.can_restore_run(run.relics):
 		return "relic state"
-	if relics.has_method("run_fits") and progression and progression.has_method("purchased") and not relics.run_fits(run.relics, progression.purchased):
+	if relics.has_method("run_fits") and profile.get("unproven_slots") != run.run_id and progression and progression.has_method("purchased") and not relics.run_fits(run.relics, progression.purchased):
 		return "relic slots"
 	return ""
 
 
 # Falling back to an older copy must not bring back a run that has ended since.
-# A newer copy proves that even if its profile is unusable.
+# A copy we cannot open may still prove that. So does the file of a run that was
+# set aside for this reason, if the game stopped before the save dropped it.
 func _ended_later(id: String) -> bool:
+	for record in store.kept("run-quarantine"):
+		if is_same(record.get("reason"), "already settled") and record.get("run") is Dictionary and is_same(record.run.get("run_id"), id):
+			return true
 	for record in store.newer:
 		var p = record.get("profile")
-		if p is Dictionary and p.get("settled") is Dictionary and p.settled.has(id):
+		var receipts = p.get("settled") if p is Dictionary else null
+		if receipts is Dictionary and receipts.has(id):
 			return true
+		if p is Dictionary and p.get("progression") is Dictionary and _names(p, ["progression", "claims"]).get(id) is Dictionary \
+				and p.progression.claims[id].has("victory"):
+			return true
+		# What follows is only a conclusion from the order of the copies.
+		if record.generation <= store.generation or record.generation >= Store.MAX_GENERATION:
+			continue
 		var run = record.get("run")
-		if run is Dictionary and (run.is_empty() or (run.get("run_id") is String and run.run_id != id)):
+		if not run is Dictionary:
+			continue
+		if run.get("run_id") is String and run.run_id != id:
 			return true
+		if run.is_empty():
+			if not receipts is Dictionary:
+				return true
+			_note("A newer copy without a run has no receipt for this one. The run was kept.")
 	return false
 
 
-# Keeps the original before its format or balance changes, and notes what the
-# ledger cannot explain. Never decides anything: the account already has.
-func _check_balances(original: Dictionary, loaded: Dictionary) -> void:
+# Keeps the original before anything in it is replaced, and notes what does not
+# add up. Never decides anything: the services already have.
+func _check_account(original: Dictionary, loaded: Dictionary) -> void:
 	var migrated: bool = original.version < VERSION
 	if migrated:
 		store.preserve("save.v%d" % original.version)
-	if not progression or not progression.has_method("with_saved_balance"):
+	if not _own_progression():
 		return
+	if _own_relics():
+		var saved: Dictionary = original.duplicate(true)
+		Migrations.upgrade(saved)
+		_valid_profile(saved.profile)
+		var restored := _paid_not_owned(saved.profile)
+		if not restored.is_empty():
+			_note("Paid relics were missing and came back from the ledger: %s." % ", ".join(restored))
+			store.preserve("save.account")
+	if not migrated and not progression.has_ledger(loaded.progression):
+		_note("The purchase history is missing. The balance was kept.")
+		store.preserve("save.account")
 	var inside = loaded.progression.get("balance")
 	if inside != null and inside != loaded.ash_shards:
 		_note("Saved balances differ: %d in the ledger, %d in the profile. Kept %d." % [inside, loaded.ash_shards, progression.balance()])
@@ -257,6 +408,8 @@ func _commit(p: Dictionary, run: Dictionary, sync_services := true) -> bool:
 			data.profile.ash_shards = data.profile.progression.balance
 	if sync_services and relics:
 		data.profile.relics = relics.serialize_profile()
+	if run.is_empty() or not is_same(data.profile.get("unproven_slots"), run.get("run_id")):
+		data.profile.erase("unproven_slots")
 	if not _valid(data):
 		warning.emit("Invalid snapshot. Previous save retained." + (" (" + Checkpoint.validation_error + ")" if not Checkpoint.validation_error.is_empty() else ""))
 		return false
@@ -270,6 +423,7 @@ func _commit(p: Dictionary, run: Dictionary, sync_services := true) -> bool:
 		warning.emit(store.message)
 	if saved:
 		profile = data.profile
+		_committed = profile.duplicate(true)
 		checkpoint = data.run
 		if quarantine_pending:
 			quarantine_pending = false
@@ -390,6 +544,37 @@ func restore_checkpoint(host, data: Dictionary) -> bool:
 	return true
 
 
+# Pays a reward and commits it with everything in p. One owner of the balance:
+# with a ledger the ledger pays, otherwise ash_shards does. A provider that has a
+# balance but cannot take a reward is refused, because the commit would replace
+# ash_shards with that balance and leave a receipt without a payment. When this
+# returns false, nothing has been paid and nobody was told otherwise.
+func _pay(p: Dictionary, run: Dictionary, run_id: String, event_id: String, shards: int) -> bool:
+	var ledger: bool = progression != null and progression.serialize_profile().has("balance")
+	if shards == 0:
+		return _commit(p, run)
+	if not ledger:
+		if shards > MAX_SHARDS - p.ash_shards:
+			return false
+		p.ash_shards += shards
+		return _commit(p, run)
+	if not progression.has_method("grant_reward"):
+		warning.emit("This progression service cannot take rewards. Nothing was claimed.")
+		return false
+	var before: Dictionary = progression.serialize_profile()
+	var blocked: bool = progression.is_blocking_signals()
+	progression.set_block_signals(true)
+	var saved: bool = progression.grant_reward(run_id, event_id, shards)
+	if saved and not _commit(p, run):
+		saved = false
+		progression.restore_profile(before)
+	progression.set_block_signals(blocked)
+	if saved and progression.has_signal("changed"):
+		progression.emit_signal("changed")
+	return saved
+
+
+# Pays once per event. An event the ledger has already paid is refused.
 func claim_reward(run_id: String, event_id: String, shards: int) -> bool:
 	if not has_checkpoint() or checkpoint.run_id != run_id or event_id.is_empty() or shards < 0:
 		return false
@@ -398,20 +583,22 @@ func claim_reward(run_id: String, event_id: String, shards: int) -> bool:
 		return false
 	var p := profile.duplicate(true)
 	p.claims[key] = true
-	p.ash_shards += shards
-	return _commit(p, checkpoint)
+	return _pay(p, checkpoint, run_id, event_id, shards)
 
 
+# The payout is the ledger event named after the outcome. If the campaign has
+# already paid that same amount, the run ends without a second payment.
 func settle(run_id: String, outcome: String, shards: int) -> bool:
 	if not has_checkpoint() or checkpoint.run_id != run_id or profile.settled.has(run_id):
 		return false
 	if outcome not in ["death", "victory", "abandon"] or shards < 0 or (outcome == "abandon" and shards != 0):
 		return false
 	var p := profile.duplicate(true)
-	p.ash_shards += shards
 	p.settled[run_id] = outcome
 	Ledger.merge(p.statistics, run_stats, outcome)
-	return _commit(p, {})
+	if shards > 0 and progression and progression.has_method("claimed") and progression.claimed(run_id, outcome) == shards:
+		shards = 0
+	return _pay(p, {}, run_id, outcome, shards)
 
 
 func clear_checkpoint() -> bool:

@@ -2,11 +2,15 @@ extends RefCounted
 
 # A verified .pending file is a commit, even if Android stops us before rename.
 const LIMIT := 8 * 1024 * 1024
+# No player saves this often. A higher number is damaged or foreign: its content
+# may be fine, but it cannot be counted on from.
+const MAX_GENERATION := 1 << 53
 var root: String
 var generation := 0
 var writable := false
 var message := ""
-# Intact copies newer than the loaded one that could not be used, as stored.
+# Intact copies at least as new as the loaded one that could not be used, as
+# stored. Includes those an earlier, interrupted recovery already moved aside.
 var newer := []
 # File name to [body, generation]. Originals that must be on disk before the
 # next commit may replace the save.
@@ -52,7 +56,8 @@ func _read(path: String) -> Dictionary:
 # whether the winner is really usable and then calls recover(). An empty result
 # with an empty message means that there is no save yet. Validation may migrate
 # the returned data, but repairs always write back the original bytes.
-func find_best(version: int, validate: Callable) -> Dictionary:
+# keeps(copy, other) may veto a copy that has lost something an earlier one has.
+func find_best(version: int, validate: Callable, keeps := Callable()) -> Dictionary:
 	writable = false
 	message = ""
 	generation = 0
@@ -66,7 +71,7 @@ func find_best(version: int, validate: Callable) -> Dictionary:
 		message = "Save directory unavailable."
 		return {}
 	var found := false
-	var best := {}
+	var usable := [] # Rows of [data, body, name], newest first.
 	var backup_generation := 0
 	var refused := []
 	for name in ["save", "save.pending", "save.bak"]:
@@ -80,30 +85,69 @@ func find_best(version: int, validate: Callable) -> Dictionary:
 		if candidate.get("version") is int and candidate.version > version:
 			message = "Newer save format. Update Ashbound before continuing."
 			return {}
-		_newest = maxi(_newest, candidate.generation)
+		_count(candidate.generation)
 		if not validate.call(candidate):
 			refused.append(_body(path))
 			continue
 		if name == "save.bak":
 			backup_generation = candidate.generation
-		if candidate.generation > generation:
-			best = candidate
-			generation = candidate.generation
-			_source = name
-			_original = _body(path)
-	if found and best.is_empty():
+		var at := 0
+		while at < usable.size() and usable[at][0].generation >= candidate.generation:
+			at += 1
+		usable.insert(at, [candidate, _body(path), name])
+	while usable.size() > 1 and keeps.is_valid() and not usable.slice(1).all(func(row): return keeps.call(usable[0][0], row[0])):
+		refused.append(usable.pop_front()[1])
+	if found and usable.is_empty():
 		message = "No valid save copy. Files preserved. Saving disabled."
 		return {}
+	var best := {}
+	if not usable.is_empty():
+		best = usable[0][0]
+		_original = usable[0][1]
+		_source = usable[0][2]
+		generation = best.generation
 	# An intact copy at least as new as the winner holds progress we cannot use.
 	# Keep it before recovery reuses its path.
 	for body in refused:
 		var record: Dictionary = bytes_to_var(body)
 		if record.generation >= generation:
 			_stage("save.refused", body, record.generation)
-		if record.generation > generation:
 			newer.append(record)
+	_read_kept(found)
 	_backup_stale = found and backup_generation != generation
 	return best
+
+
+func _count(number: int) -> void:
+	if number < MAX_GENERATION:
+		_newest = maxi(_newest, number)
+
+
+# An interrupted recovery may have reused the path of a refused copy already.
+# Then the kept file is the only one that still tells how far the player got.
+# Files older than the loaded save are history and are not even opened.
+func _read_kept(found: bool) -> void:
+	for name in DirAccess.get_files_at(root):
+		var parts := name.split(".g")
+		if parts.size() != 2 or not parts[1].get_slice(".", 0).is_valid_int():
+			continue
+		var number := parts[1].get_slice(".", 0).to_int()
+		_count(number)
+		if found and parts[0] == "save.refused" and number >= generation and not _staged.has(name):
+			var record := _read(root.path_join(name))
+			if not record.is_empty():
+				newer.append(record)
+
+
+# Every intact kept file of one kind.
+func kept(prefix: String) -> Array:
+	var records := []
+	for name in DirAccess.get_files_at(root):
+		if name.begins_with(prefix + ".g"):
+			var record := _read(root.path_join(name))
+			if not record.is_empty():
+				records.append(record)
+	return records
 
 
 # Repairs the files around the copy that find_best returned and allows commits.
@@ -184,7 +228,10 @@ func commit(data: Dictionary) -> bool:
 		message = "Could not keep a copy of the earlier save. Check free space."
 		return false
 	# Number past every intact copy, also refused ones, so this one always wins.
-	var next := maxi(generation, _newest) + 1
+	# After an impossible number, count on from the highest sane one instead.
+	# Then the new save wins only once the rename has replaced the old one.
+	var next := _newest + 1
+	var restarted := next <= generation
 	data.generation = next
 	var body := var_to_bytes(data)
 	if body.is_empty() or body.size() + 32 > LIMIT:
@@ -196,8 +243,13 @@ func commit(data: Dictionary) -> bool:
 		return false
 	# Mirror the same transaction so backup recovery cannot resurrect a settled run.
 	var mirrored := _write("save.bak", body, next)
+	if restarted and not _promote():
+		message = "Write failed. Reload before retrying."
+		writable = false
+		return false
 	generation = next
-	if not _promote():
+	_newest = next
+	if not restarted and not _promote():
 		message = "Saved to pending file. Reload before writing again."
 		writable = false
 	elif not mirrored:

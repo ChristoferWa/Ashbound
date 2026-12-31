@@ -107,6 +107,10 @@ func on_run_completed(run_id: String) -> bool:
 	var first := _credit(PROFILE, "first_victory", 15)
 	return awarded or first
 
+# What this event has paid, or 0.
+func claimed(run_id: String, event_id: String) -> int:
+	return _claims.get(run_id, {}).get(event_id, 0)
+
 func spend_relic(id: String, cost: int) -> bool:
 	if cost <= 0 or cost > _balance or _relic_spending.has(id):
 		return false
@@ -122,28 +126,32 @@ func serialize_profile() -> Dictionary:
 static func _no_ledger(data: Dictionary) -> bool:
 	return data.is_empty() or (data.size() == 1 and data.get("unlocks") is Array and data.unlocks.is_empty())
 
+func has_ledger(data: Dictionary) -> bool:
+	return not _no_ledger(data)
+
+# Judges the payload alone. The account in memory never affects the answer.
 func can_restore_profile(data: Dictionary) -> bool:
 	return _no_ledger(data) or not _parse(data).is_empty()
 
+# Replaces the whole account with a saved one, also with an empty one. Refusing
+# changes nothing. Use import_state to merge into the account in play.
 func restore_profile(data: Dictionary) -> bool:
-	return _no_ledger(data) or import_state(data)
-
-# The save also stores the balance outside this payload. Shards that only exist
-# there become part of the ledger, as an adjustment, so the next export cannot
-# drop them. The higher balance wins. Damaged payloads come back unchanged.
-func with_saved_balance(data: Dictionary, shards: int) -> Dictionary:
 	if _no_ledger(data):
-		if shards == 0:
-			return data
-		return {"version": 2, "balance": shards, "owned": [], "prices": {}, "adjustment": shards, "claims": {}}
-	if _whole(data.get("version")) and data.version == 1:
-		data = Migrations.progression_1_to_2(data)
-	if shards > MAX_SHARDS or not _whole(data.get("balance")) or shards <= data.balance or not _adjustment_valid(data.get("adjustment", 0)):
+		_install({"spending": {}, "adjustment": 0, "claims": {}, "owned": {}, "balance": 0})
+		return true
+	var next := _parse(data)
+	if next.is_empty():
+		return false
+	_install(next)
+	return true
+
+# The save also stores the balance outside this payload. Before there was a
+# ledger that was the only place, so it becomes the opening adjustment. Next to
+# a ledger it is only a copy, and never a reason to create or remove shards.
+func with_saved_balance(data: Dictionary, shards: int) -> Dictionary:
+	if has_ledger(data) or shards == 0:
 		return data
-	data = data.duplicate(true)
-	data.adjustment = int(data.get("adjustment", 0)) + shards - int(data.balance)
-	data.balance = shards
-	return data
+	return {"version": 2, "balance": shards, "owned": [], "prices": {}, "adjustment": shards, "claims": {}}
 
 func export_state() -> Dictionary:
 	return {"version": 2, "balance": _balance, "owned": _owned.keys(), "prices": _owned.duplicate(),
@@ -158,18 +166,32 @@ func _adjustment_valid(value: Variant) -> bool:
 
 func import_state(data: Dictionary) -> bool:
 	var next := _parse(data)
-	if next.is_empty():
+	if next.is_empty() or not _keeps_live(next):
 		return false
+	_install(next)
+	return true
+
+# An older run checkpoint must never erase a live receipt or purchase.
+func _keeps_live(next: Dictionary) -> bool:
+	for scope in _claims:
+		for event in _claims[scope]:
+			if next.claims.get(scope, {}).get(event) != _claims[scope][event]:
+				return false
+	for id in _owned:
+		if next.owned.get(id) != _owned[id]:
+			return false
+	return true
+
+func _install(next: Dictionary) -> void:
 	_relic_spending = next.spending
 	_adjustment = next.adjustment
 	_claims = next.claims
 	_owned = next.owned
 	_balance = next.balance
 	changed.emit()
-	return true
 
-# Everything import_state would install, or nothing if any part is unusable.
-# Changes no account data, so loading can compare several saves first.
+# The account a payload describes, or nothing if any part is unusable. Reads no
+# account data, so loading can compare several saves first.
 func _parse(data: Dictionary) -> Dictionary:
 	if _whole(data.get("version")) and data.version == 1:
 		data = Migrations.progression_1_to_2(data)
@@ -211,16 +233,8 @@ func _parse(data: Dictionary) -> Dictionary:
 		if not _valid_id(id) or not _whole(spending[id]) or spending[id] <= 0:
 			return {}
 		total -= int(spending[id])
-	if total != data.balance or not owned.has_all(_owned.keys()):
+	if total != data.balance:
 		return {}
-	# An older run checkpoint must never erase a live receipt or purchase.
-	for scope in _claims:
-		for event in _claims[scope]:
-			if claims.get(scope, {}).get(event) != _claims[scope][event]:
-				return {}
-	for id in _owned:
-		if owned[id] != _owned[id]:
-			return {}
 	var paid := {}
 	for id in spending:
 		paid[id] = int(spending[id])
