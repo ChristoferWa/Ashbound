@@ -12,7 +12,7 @@ func check(ok: bool, label: String) -> void:
 		push_error(label)
 
 func run() -> void:
-	var game = load("res://main.tscn").instantiate()
+	var game = preload("res://tests/legacy_fixture.gd").create(preload("res://main.gd"))
 	root.add_child(game)
 	game.set_physics_process(false)
 	for index in 3:

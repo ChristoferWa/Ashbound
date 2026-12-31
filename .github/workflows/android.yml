@@ -78,6 +78,17 @@ jobs:
           set -o pipefail
           XDG_DATA_HOME="$(mktemp -d)" timeout 30 godot --headless --path . -s release/test_departure.gd 2>&1 | tee /tmp/departure.log
           if grep -E 'SCRIPT ERROR|Parse Error|Gatekeeper departure failed' /tmp/departure.log; then exit 1; fi
+      - name: Validate mobile controls and combat presentation
+        run: |
+          set -eo pipefail
+          suites=(controls/test_mobile.gd tests/readability.gd tests/hud_smoke.gd tests/combat.gd visuals/test_combat.gd)
+          if [[ -d camera || -d tests/camera ]]; then
+            suites+=(tests/camera/test_camera.gd tests/camera/alignment.gd)
+          fi
+          for suite in "${suites[@]}"; do
+            XDG_DATA_HOME="$(mktemp -d)" timeout 90 godot --headless --path . -s "$suite" 2>&1 | tee /tmp/mobile.log
+            if grep -E 'SCRIPT ERROR|Parse Error' /tmp/mobile.log; then exit 1; fi
+          done
       - name: Validate expansion modules
         run: |
           set -o pipefail
@@ -102,7 +113,10 @@ jobs:
           # Godot loads missing export options from the platform defaults, but an explicit template and format avoid ambiguous presets.
           sed -i '/^\[preset.0.options\]/a custom_template/debug=""\ngradle_build/export_format=0\nkeystore/debug=""\nkeystore/debug_user=""\nkeystore/debug_password=""' export_presets.cfg
           godot --headless --verbose --path . --export-debug Android build/Ashbound.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify build/Ashbound.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs build/Ashbound.apk
+          version=$(sed -n 's/^config\/version="\(.*\)"$/\1/p' project.godot)
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging build/Ashbound.apk > /tmp/manifest.txt
+          grep -F "versionName='$version'" /tmp/manifest.txt
           test -s build/Ashbound.apk
       - uses: actions/upload-artifact@v4
         with:
