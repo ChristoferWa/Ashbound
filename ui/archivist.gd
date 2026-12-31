@@ -10,6 +10,7 @@ signal abandoned
 var service
 var content := VBoxContainer.new()
 var modal := PanelContainer.new()
+var at_home := false
 var in_run := false
 var notice := ""
 
@@ -57,6 +58,7 @@ func _button(parent, text: String, action: Callable) -> Button:
 
 
 func _page(title: String) -> VBoxContainer:
+	at_home = false
 	for child in content.get_children():
 		content.remove_child(child)
 		child.queue_free()
@@ -83,9 +85,17 @@ func _text(rows, text: String) -> void:
 	rows.add_child(label)
 
 
+func navigate_back() -> void:
+	if not at_home:
+		home()
+	elif in_run:
+		dismissed.emit()
+
+
 func home() -> void:
 	show()
 	var rows := _page("THE ARCHIVIST")
+	at_home = true
 	if notice != "":
 		_text(rows, notice)
 	if not service._ready_to_save or not service.store.writable:

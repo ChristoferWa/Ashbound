@@ -1,5 +1,8 @@
 extends Node
 
+const Campaign = preload("res://persistence/campaign.gd")
+const Training = preload("res://training/session.gd")
+const Refuge = preload("res://hub/refuge.gd")
 const Account = preload("res://progression/service.gd")
 const Relics = preload("res://relics/service.gd")
 const Save = preload("res://persistence/save_service.gd")
@@ -10,7 +13,18 @@ var saves: Save
 var current: Node
 var adapter: Adapter
 
+var exit_prompt: ConfirmationDialog
+
 func _ready() -> void:
+	get_tree().quit_on_go_back = false
+	exit_prompt = ConfirmationDialog.new()
+	exit_prompt.title = "Exit Ashbound?"
+	exit_prompt.dialog_text = "Leave Sanctuary and close the game?"
+	exit_prompt.ok_button_text = "Exit"
+	exit_prompt.process_mode = Node.PROCESS_MODE_ALWAYS
+	exit_prompt.confirmed.connect(func(): get_tree().quit())
+	exit_prompt.visibility_changed.connect(_exit_visibility_changed)
+	add_child(exit_prompt)
 	saves = Save.new()
 	saves.progression = account
 	saves.relics = relics
@@ -123,3 +137,45 @@ func _replace_visual(game: Node, id: String) -> void:
 	view.character_id = id
 	old.replace_by(view)
 	old.free()
+
+func _exit_visibility_changed() -> void:
+	if is_instance_valid(current):
+		current.get_node("Mobile").set_process_input(not exit_prompt.visible)
+		get_tree().paused = exit_prompt.visible
+
+
+func _notification(what: int) -> void:
+	if not is_node_ready() or not is_instance_valid(current):
+		return
+	match what:
+		NOTIFICATION_WM_GO_BACK_REQUEST:
+			_back()
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+			# Mobile clears interrupted touches independently, including in menus.
+			if current is Campaign and current.playing and not get_tree().paused:
+				current.get_node("Mobile").pause_game()
+
+
+func _back() -> void:
+	var mobile = current.get_node("Mobile")
+	mobile.clear_input()
+	if exit_prompt.visible:
+		exit_prompt.hide()
+	elif current is Refuge:
+		if current.active != "":
+			current.close_panel()
+		elif mobile.mode != mobile.Mode.PLAY:
+			mobile.navigate_back()
+		else:
+			exit_prompt.popup_centered()
+	elif current is Training and current.get_node("Display").modal.visible:
+		current.get_node("Display").close()
+	elif current is Campaign and current.archive.visible:
+		current.archive.navigate_back()
+	elif current is Campaign and current.field.market.visible:
+		current.field.market.close()
+	elif current.inventory_ui.visible:
+		current.inventory_ui.close()
+	elif mobile.mode != mobile.Mode.PLAY or not get_tree().paused:
+		# A mandatory route choice owns its pause until a route is selected.
+		mobile.navigate_back()

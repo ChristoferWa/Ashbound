@@ -77,7 +77,7 @@ func _open() -> void:
 
 func _dismiss() -> void:
 	if playing:
-		get_tree().paused = false
+		get_tree().paused = $Mobile.mode != $Mobile.Mode.PLAY
 	archive.hide()
 	$Mobile.set_process_input(true)
 
