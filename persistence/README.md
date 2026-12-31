@@ -94,7 +94,11 @@ scene to the tree. The standalone service exposes the same ports as
   be idempotent. Check everything first: returning false must leave the
   relic state unchanged, and the host world is then left unchanged too.
   Optional `can_restore_run(data) -> bool` lets loading quarantine a run
-  whose relic state is unusable. It must not depend on slot capacity.
+  whose relic state is unusable. It must not depend on synchronized slots.
+- Both may implement `can_restore_profile(data) -> bool`. It must give the
+  answer `restore_profile` would, without changing anything. Loading then falls
+  back to an older copy that is accepted. Without it a refusal stops the load.
+  Either way no file has been changed when a service refuses.
 - Set `boss_reward_for(room_id, progression_depth)` and `reward_for(outcome, stats)`
   to pure callables returning nonnegative integer shards. Default is zero.
   Settlement awards exclude boss payouts already claimed by room ID.
@@ -119,8 +123,10 @@ This detects corruption and does not provide tamper resistance.
    is committed even if the process stops immediately afterward.
 2. Mirror the committed generation to `save.bak` while the journal is
    intact, then rename the journal over `save` in the same directory.
-3. At startup validate all candidates, select the highest valid generation,
-   promote a winning journal and repair stale backup data. Settlement
+3. At startup read all candidates without changing any file. A candidate counts
+   only if the envelope, the profile **and** the progression and relic services
+   accept it. Select the highest such generation, restore the services, and only
+   then promote a winning journal and repair stale backup data. Settlement
    records the reward, statistics, run ID and empty checkpoint together.
    A precommit interruption leaves the old boundary playable. A postcommit
    interruption cannot apply the same award twice.
@@ -131,7 +137,10 @@ This detects corruption and does not provide tamper resistance.
    needs a usable profile only. The newest usable profile always wins, also
    when an older copy holds a healthier run.
 6. If an older copy has to take over from an intact newer one, the newer
-   one is first copied to `save.refused.*`.
+   one is first copied to `save.refused.*`, byte for byte. If that fails,
+   nothing is changed and saving stays disabled. If the newer copy shows that
+   the older copy's run has ended, that run is quarantined, not revived. Its
+   payout exists only in the refused file. Later saves are numbered past it.
 
 ### Files
 
@@ -140,9 +149,10 @@ This detects corruption and does not provide tamper resistance.
 | `save`, `save.pending`, `save.bak` | The live transaction, as above. |
 | `run-quarantine.g<generation>.<hash>` | One run that could not be continued: `run` exactly as stored, `reason`, `time`, and the save `version` it came from. |
 | `save.v<N>.g<generation>.<hash>` | The complete save as it was before format N was upgraded. |
-| `save.refused.g<generation>.<hash>` | An intact save whose profile this build could not read. |
+| `save.refused.g<generation>.<hash>` | An intact save whose profile this build could not use. |
+| `save.balance.g<generation>.<hash>` | A format 3 save whose two shard balances differed. |
 
-All use the same digest format. The game never reads the last three back and
+All use the same digest format. The game never reads the last four back and
 never deletes them. They must be stored before the save itself is replaced. If
 that fails, `commit` returns false and the original save stays in place.
 Repeating the same load reuses the same file.
@@ -151,9 +161,18 @@ Repeating the same load reuses the same file.
 
 A run is quarantined when its map, room, items, economy, ability, relics,
 receipts or any other part fails validation, or when it was already settled.
+The same goes for a loadout that can never be equipped: more than two relics,
+or more than the relic slots the player ever bought. Slots that are bought but
+not synchronized yet only make Continue refuse for the moment.
 The profile then loads with no active run. Quarantine is not a death or an
 abandon: it adds nothing to statistics, pays nothing and does not settle the
 run ID. Shards already claimed during the run stay in the profile.
+
+If there is no room for the quarantine file or the new save, the original save
+stays as it is and `quarantine_pending` is true. `quarantine_notice` then says
+so instead of reporting success. Call `finish_quarantine()` before the player
+spends anything or starts a run. It retries and returns true when nothing is
+waiting. `quarantine_finished(message)` reports a late success.
 
 ### Formats
 
@@ -163,13 +182,19 @@ order on the data in memory. The file changes at the next normal save.
 | Format | Written by | Step to the next format |
 |---|---|---|
 | 1 | Development builds before 0.7.0 | `shards` becomes `ash_shards`, `run` is added. |
-| 2 | 0.7.0 through 0.9.0 | The account records what each upgrade cost (`prices`) and any `adjustment`. |
+| 2 | 0.7.0 through 0.9.1 | The account records what each upgrade cost (`prices`) and any `adjustment`. |
 | 3 | This version | |
 
 A format 3 account (`profile.progression`, its own `version` 2) balances as
 `claims - prices - relic_spending + adjustment = balance`. Step 2 uses the
 prices frozen in `PRICES_THROUGH_090`. When an old balance does not match that
 history, the player keeps the balance and `adjustment` stores the difference.
+
+The profile stores the balance twice, as `ash_shards` and in the ledger. A
+missing `progression`, `{}` and `{"unlocks": []}` all mean that there was no
+ledger yet: `ash_shards` becomes the opening `adjustment`. Any other payload
+without a version is refused before anything is written. If both balances exist
+and differ, the higher one is kept. `diagnostics` and the log mention it.
 
 To add a format:
 
@@ -184,7 +209,8 @@ To add a format:
   Players keep what they bought at the price they paid.
 - **Retiring an upgrade or relic:** remove it from the catalog. The ID stays
   in the save, inactive: `owns()` is false, it has no effect and it frees its
-  loadout slot. It becomes active again if the ID returns. No shards are
+  loadout slot. A saved run keeps the names of its retired relics, but they do
+  nothing. A run also keeps the slots it started with when their upgrade retires. It becomes active again if the ID returns. No shards are
   refunded. Never reuse a retired ID for something else.
 - **Retiring a character:** its unlock also stays in the save.
 - **Retiring an item or changing a room ID, edge or generator:** active runs
@@ -194,13 +220,13 @@ To add a format:
 
 ### Known limits
 
-- 0.9.0 and older refuse a format 3 save and leave it untouched. To go back,
+- 0.9.1 and older refuse a format 3 save and leave it untouched. To go back,
   rename the matching `save.v2.*` file to `save` and remove `save.bak` and
   `save.pending`. Progress made since the upgrade is not in that file.
 - Quarantined runs cannot be resumed from inside the game.
-- If a relic slot upgrade is retired, a run that uses more relics than the
-  remaining slots is refused by Continue. The run stays saved and can only be
-  abandoned.
+- A file with a damaged checksum is not copied before an older copy takes over.
+  An interrupted write leaves exactly such a file.
+- Continue cannot detect a script error inside a callback of the host scene.
 
 Godot flush and same-directory replacement provide process interruption
 recovery. Complete storage loss or device power failure before OS writeback
@@ -216,11 +242,12 @@ godot --headless --import
 timeout 30 godot --headless -s persistence/test_save.gd
 timeout 30 godot --headless -s persistence/test_campaign.gd
 timeout 120 godot --headless -s persistence/test_integrity.gd
+timeout 120 godot --headless -s persistence/test_recovery.gd
 ```
 
-`test_integrity.gd` also opens the release scene on `user://ashbound/` and
-skips that case if the directory exists. Set `XDG_DATA_HOME` to an empty
-directory to include it. Script errors in its output are failures too.
+The last two also open the release scene on `user://ashbound/`. If the
+directory exists, `test_integrity.gd` skips that case and `test_recovery.gd`
+fails. Set `XDG_DATA_HOME` to an empty directory first. Script errors in its output are failures too.
 
 For Android QA, background and force-stop during combat, after buying,
 at a route fork and during results. Confirm the entry snapshot, sold flags,

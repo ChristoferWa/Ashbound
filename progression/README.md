@@ -28,6 +28,9 @@ autoload or run gold/material conversion.
   those recorded amounts, never against today's catalog. Prices can therefore
   change freely, and IDs that left the catalog stay owned but inactive.
   Schema 1 is still accepted, see `persistence/README.md` for migrations.
+- `can_restore_profile(data)` checks a payload without changing the account.
+  `with_saved_balance(data, shards)` adds shards that only the save knew about.
+  `purchased(id)` also covers upgrades that left the catalog, `owns(id)` does not.
 - Call on the main thread. `balance()`, `owns(id)`, `can_purchase(id)`
   and `purchase(id)` are the hub API. A rejected purchase or duplicate
   `grant_reward(run_id, event_id, amount)` returns false without mutation.
