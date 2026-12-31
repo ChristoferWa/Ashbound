@@ -5,6 +5,11 @@ const LIMIT := 8 * 1024 * 1024
 # No player saves this often. A higher number is damaged or foreign: its content
 # may be fine, but it cannot be counted on from.
 const MAX_GENERATION := 1 << 53
+# What the last commit did. UNKNOWN: it was refused, but may still be on disk.
+enum { SAVED, FAILED, UNKNOWN }
+var outcome := FAILED
+# Commits that got as far as asking the disk.
+var attempts := 0
 var root: String
 var generation := 0
 var writable := false
@@ -19,6 +24,10 @@ var _original := PackedByteArray()
 var _source := ""
 var _backup_stale := false
 var _newest := 0
+# The same, without numbers that are near the end of the range.
+var _newest_low := 0
+# Bytes of the current save, as last loaded or committed.
+var _latest := PackedByteArray()
 
 
 func _init(directory: String) -> void:
@@ -63,6 +72,8 @@ func find_best(version: int, validate: Callable, keeps := Callable()) -> Diction
 	generation = 0
 	newer.clear()
 	_newest = 0
+	_newest_low = 0
+	_latest = PackedByteArray()
 	_source = ""
 	_backup_stale = false
 	_staged.clear()
@@ -104,6 +115,7 @@ func find_best(version: int, validate: Callable, keeps := Callable()) -> Diction
 	if not usable.is_empty():
 		best = usable[0][0]
 		_original = usable[0][1]
+		_latest = _original
 		_source = usable[0][2]
 		generation = best.generation
 	# An intact copy at least as new as the winner holds progress we cannot use.
@@ -121,6 +133,14 @@ func find_best(version: int, validate: Callable, keeps := Callable()) -> Diction
 func _count(number: int) -> void:
 	if number < MAX_GENERATION:
 		_newest = maxi(_newest, number)
+	if number < MAX_GENERATION / 2:
+		_newest_low = maxi(_newest_low, number)
+
+
+# Past every known number. Near the end of the range it starts over after the
+# highest ordinary one, and commit() renumbers the files first.
+func _next() -> int:
+	return _newest + 1 if _newest + 1 < MAX_GENERATION else _newest_low + 1
 
 
 # An interrupted recovery may have reused the path of a refused copy already.
@@ -221,17 +241,55 @@ func _flush_staged() -> bool:
 	return true
 
 
+# Gives the current save a lower number without changing anything else. Old and
+# new copies say the same, so it does not matter which one wins if this stops
+# halfway. Every path must be done before new content may use the low numbers:
+# a copy that kept the high one would win over it.
+func _renumber(number: int) -> bool:
+	var data: Dictionary = bytes_to_var(_latest)
+	data.generation = number
+	var body := var_to_bytes(data)
+	for name in ["save.pending", "save.bak"]:
+		if not _write(name, body, number):
+			return false
+	if not _promote():
+		return false
+	generation = number
+	_latest = body
+	_count(number)
+	return true
+
+
+# Removes a journal that could not be verified. False if it may still count.
+func _discard() -> bool:
+	var path := root.path_join("save.pending")
+	if FileAccess.file_exists(path):
+		_remove(path)
+	return _read(path).is_empty()
+
+
+func _remove(path: String) -> bool:
+	return DirAccess.remove_absolute(path) == OK
+
+
+# True: this data is the save now, whatever happens next. False: it is not and
+# never will be, unless outcome is UNKNOWN. Then only a reload can tell.
+# The commit point is a complete, verified save.pending.
 func commit(data: Dictionary) -> bool:
+	outcome = FAILED
+	attempts += 1
 	if not writable:
 		return false
 	if not _flush_staged():
 		message = "Could not keep a copy of the earlier save. Check free space."
 		return false
 	# Number past every intact copy, also refused ones, so this one always wins.
-	# After an impossible number, count on from the highest sane one instead.
-	# Then the new save wins only once the rename has replaced the old one.
-	var next := _newest + 1
-	var restarted := next <= generation
+	var next := _next()
+	if next <= generation:
+		if not _renumber(next):
+			message = "Could not prepare the save. Check free space."
+			return false
+		next = _next()
 	data.generation = next
 	var body := var_to_bytes(data)
 	if body.is_empty() or body.size() + 32 > LIMIT:
@@ -240,16 +298,17 @@ func commit(data: Dictionary) -> bool:
 	if not _write("save.pending", body, next):
 		message = "Write failed. Reload before retrying."
 		writable = false
+		if not _discard():
+			outcome = UNKNOWN
+			message = "The last save could not be confirmed. Restart before continuing."
 		return false
+	outcome = SAVED
 	# Mirror the same transaction so backup recovery cannot resurrect a settled run.
 	var mirrored := _write("save.bak", body, next)
-	if restarted and not _promote():
-		message = "Write failed. Reload before retrying."
-		writable = false
-		return false
 	generation = next
-	_newest = next
-	if not restarted and not _promote():
+	_latest = body
+	_count(next)
+	if not _promote():
 		message = "Saved to pending file. Reload before writing again."
 		writable = false
 	elif not mirrored:

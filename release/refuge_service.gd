@@ -56,6 +56,9 @@ func snapshot() -> Dictionary:
 func perform(_npc: String,id: String) -> String:
 	if not available:
 		return "Save unavailable"
+	# The run is over. Whatever was asked for, its result has to be saved first.
+	if saves.settlement_pending():
+		return "The result of your last run was saved." if saves.save_profile() else saves.settlement_notice()
 	if id == "abandon":
 		if not confirm_abandon:
 			confirm_abandon = true

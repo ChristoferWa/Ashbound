@@ -20,17 +20,18 @@ func _ready() -> void:
 	adapter = Adapter.new(account,relics,saves)
 	adapter.available = loaded
 	show_refuge()
-	if not saves.quarantine_notice.is_empty():
-		_announce(saves.quarantine_notice)
+	var notices := [saves.recovery_notice, saves.quarantine_notice].filter(func(text): return not text.is_empty())
+	if not notices.is_empty():
+		_announce("\n\n".join(notices), "" if saves.recovery_notice.is_empty() else "Older save loaded")
 	saves.quarantine_finished.connect(_announce)
 
-func _announce(message: String) -> void:
+func _announce(message: String, title := "") -> void:
 	# A later result replaces the message it answers.
 	if is_instance_valid(_dialog):
 		_dialog.free()
 	var dialog := AcceptDialog.new()
 	_dialog = dialog
-	dialog.title = "Storage needed" if saves.quarantine_pending else "Saved run set aside"
+	dialog.title = title if not title.is_empty() else "Storage needed" if saves.quarantine_pending else "Saved run set aside"
 	dialog.dialog_text = message
 	dialog.dialog_autowrap = true
 	dialog.get_ok_button().custom_minimum_size = Vector2(120, 44)
@@ -57,8 +58,17 @@ func show_refuge() -> void:
 	current.training_requested.connect(open_training, CONNECT_DEFERRED)
 	add_child(current)
 
+# True if a finished run still had to be saved. Then the request ends here.
+func _finish_run() -> bool:
+	if not saves.settlement_pending():
+		return false
+	var message := adapter.perform("", "")
+	current.refresh()
+	current.show_panel(message)
+	return true
+
 func _request_new() -> void:
-	if not adapter.available:
+	if not adapter.available or _finish_run():
 		return
 	if saves.has_checkpoint():
 		current.show_panel("Continue your saved run first.")
@@ -69,6 +79,8 @@ func _request_new() -> void:
 	_open_campaign.call_deferred(false)
 
 func _request_resume() -> void:
+	if adapter.available and _finish_run():
+		return
 	if adapter.available and saves.has_checkpoint():
 		_open_campaign.call_deferred(true)
 
