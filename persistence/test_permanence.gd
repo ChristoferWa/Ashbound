@@ -45,6 +45,10 @@ class CutStore extends "res://persistence/store.gd":
 			super._promote()
 		return false
 
+	# A killed process does not tidy up either.
+	func _remove(path: String) -> bool:
+		return not dead and DirAccess.remove_absolute(path) == OK
+
 	const ALL_BYTES := 1 << 40
 
 
