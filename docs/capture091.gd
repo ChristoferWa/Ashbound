@@ -27,7 +27,8 @@ func run():
 				await capture("training")
 			"traversal/demo":
 				game.hero = Vector2(410,0)
-				game.traversal.finish(game,1)
+				game.camera.cut(game)
+				game.art.set_camera_x(game.camera_x)
 				game.player_visual.sync_from_game(game)
 				await capture("vertical")
 			_:

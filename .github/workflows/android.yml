@@ -82,13 +82,17 @@ jobs:
         run: |
           set -eo pipefail
           suites=(controls/test_mobile.gd tests/readability.gd tests/hud_smoke.gd tests/combat.gd visuals/test_combat.gd)
-          if [[ -d camera || -d tests/camera ]]; then
-            suites+=(tests/camera/test_camera.gd tests/camera/alignment.gd)
-          fi
+          suites+=(tests/camera/test_camera.gd tests/camera/test_hazards.gd)
           for suite in "${suites[@]}"; do
             XDG_DATA_HOME="$(mktemp -d)" timeout 90 godot --headless --path . -s "$suite" 2>&1 | tee /tmp/mobile.log
             if grep -E 'SCRIPT ERROR|Parse Error' /tmp/mobile.log; then exit 1; fi
           done
+      - name: Verify rendered camera alignment
+        run: |
+          set -eo pipefail
+          XDG_DATA_HOME="$(mktemp -d)" LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a godot --rendering-driver opengl3 --audio-driver Dummy --resolution 640x360 -s tests/camera/alignment.gd 2>&1 | tee /tmp/alignment.log
+          if grep -E 'SCRIPT ERROR|Parse Error' /tmp/alignment.log; then exit 1; fi
+          grep -F 'Alignment checks: 29, failures: 0' /tmp/alignment.log
       - name: Validate expansion modules
         run: |
           set -o pipefail

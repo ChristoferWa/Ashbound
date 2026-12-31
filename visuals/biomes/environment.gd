@@ -103,6 +103,13 @@ func set_camera_x(offset: float) -> void:
 	for marker in anchors:
 		marker.position = marker.get_meta("origin") - Vector2(offset, 0)
 
+# Tall rooms: keep the backdrop behind the view, above the room's origin.
+func set_camera_y(offset: float) -> void:
+	if legacy:
+		legacy.set_camera_y(offset)
+	for i in mini(3, layers.size()):
+		layers[i].position.y = roundf(offset * (1.0 - i * 0.24))
+
 func set_platforms(ledges: Array[Rect2]) -> void:
 	platforms = ledges.duplicate()
 	if legacy:
@@ -169,14 +176,15 @@ func _surface(canvas: Node2D, rect: Rect2) -> void:
 func _motes(canvas: Node2D) -> void:
 	var tint := Color(TINT[biome - 5])
 	var speed: float = [23, -32, -6, -9][biome - 5]
+	var span := get_viewport_rect().size.x / get_global_transform().get_scale().x
 	for i in 28:
-		var x := fposmod(i * 193 + 12 * sin(i + phase * 0.6) - camera_x * 0.6, 640)
+		var x := fposmod(i * 193 + 12 * sin(i + phase * 0.6) - camera_x * 0.6, span)
 		var y := fposmod(i * 71 + phase * speed, 300)
 		tint.a = 0.45 + 0.24 * sin(i + phase * 2)
 		canvas.draw_rect(Rect2(round(x), round(y), 2, 2), tint)
 	for door in doors:
 		var pt := door - Vector2(camera_x, 0)
-		if pt.x < -90 or pt.x > 730:
+		if pt.x < -90 or pt.x > span + 90:
 			continue
 		for side in [-46,46]:
 			var center := pt + Vector2(side,-80)

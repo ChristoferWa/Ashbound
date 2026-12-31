@@ -71,7 +71,7 @@ func _draw() -> void:
 			if has_node("HUD"):
 				continue
 			label = "P%d  %s" % [ai.phase, label]
-		var point := Vector2(clampf(origin.x - 56, 4, 516), floor_y - 104)
+		var point := Vector2(clampf(origin.x - 56, 4, camera.view_size().x - 124), floor_y - 104)
 		draw_string_outline(font, point, label, HORIZONTAL_ALIGNMENT_CENTER, 120, 13, 4, Color("100e20"))
 		draw_string(font, point,
 			label, HORIZONTAL_ALIGNMENT_CENTER, 120, 13, Color("ffdb83"))

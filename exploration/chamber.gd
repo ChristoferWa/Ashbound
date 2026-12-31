@@ -269,7 +269,9 @@ func paint() -> void:
 					game.draw_circle(p.get_center()-Vector2(0,24),6,GOLD)
 		elif site.kind == 5 and step < 3:
 			game.draw_circle(Vector2(RUNES[step]-game.camera_x,267),12,BLUE)
+			game.draw_set_transform_matrix(game.camera.screen_space())
 			game.draw_string(ThemeDB.fallback_font,Vector2(290,105),"←" if game.hero.x > RUNES[step] else "→",0,-1,22,GOLD)
+			game.draw_set_transform_matrix(Transform2D.IDENTITY)
 		elif site.kind == 6:
 			game.draw_rect(Rect2(450-game.camera_x,270,50,30),Color.SADDLE_BROWN)
 			game.draw_rect(Rect2(450-game.camera_x,277,50,5),GOLD)

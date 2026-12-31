@@ -74,7 +74,7 @@ func _number(feet: Vector2, amount: int, incoming: bool) -> void:
 	if incoming:
 		point.x -= game.facing * 38
 	# Near the upper edge, place text beside the actor instead of above the HUD.
-	if point.y + game.position.y < 80:
+	if game.camera.world_to_screen(point).y < 80:
 		point = feet + Vector2(48 if feet.x < game.hero.x else -48, -22)
 	var origin := point
 	for slot in LIMIT:

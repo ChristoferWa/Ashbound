@@ -93,7 +93,7 @@ func exercise() -> void:
 	game.fingers[0] = "right"
 	for i in 300:
 		game._physics_process(1.0/60)
-	check(game.camera_x > 450 and game.room == 0 and game.hero.x == 1100, "camera and exit guard")
+	check(game.camera_x == game.WIDTH - roundf(game.camera.view_size().x) and game.room == 0 and game.hero.x == 1100, "camera and exit guard")
 	mobile.clear_input()
 	for i in range(1,5):
 		game.hero = Vector2(game.Hall.STATIONS[i],300)
