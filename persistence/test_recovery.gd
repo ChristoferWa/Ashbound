@@ -439,10 +439,12 @@ func _ambiguous_ledgers() -> void:
 
 
 func _two_balances() -> void:
-	# The profile and the ledger disagree. The player never ends up with less.
+	# The profile and the ledger disagree. The ledger can account for every shard
+	# and always wins. Until the second review the higher number won, so that 200
+	# outside gave 7 shards nobody had earned.
 	for format in [2, 3]:
 		for shards in [200, 100, 0, 1 << 40]:
-			var expected := 200 if shards == 200 else 193
+			var expected := 193
 			var label := "format %d with 193 in the ledger and %d outside " % [format, shards]
 			var data := _fixture("0.9.0")
 			if format == 3:
