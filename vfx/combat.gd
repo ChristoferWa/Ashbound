@@ -7,6 +7,11 @@ const Sound = preload("res://audio/combat.gd")
 const COLORS := ["afdfff","85eacf","ed92c8","b2eff9","ffc575","ff9564","d1f6ff","71e7ca","f2cd84","ff8763","beacfa","eb6960"]
 var sound := Sound.new()
 var flashes: Array[Dictionary] = []
+const LIFE := 0.58
+const LIMIT := 16
+var numbers: Array[Dictionary] = []
+var hero_hp := -1
+var last_room := -1
 var previous_attack := 0.0
 var previous_hp := {}
 var last_invulnerability := 0.0
@@ -15,6 +20,20 @@ func _ready() -> void:
 	add_child(sound)
 
 func _physics_process(delta: float) -> void:
+	# Room loads replace all visual identities, including same-room retries.
+	var replaced := not previous_hp.is_empty() and (game.visuals.is_empty() or not previous_hp.has(game.visuals[0]))
+	if game.room != last_room or replaced:
+		last_room = game.room
+		numbers.clear()
+		flashes.clear()
+		hero_hp = -1
+	for i in range(numbers.size()-1,-1,-1):
+		numbers[i].age += delta
+		if numbers[i].age >= LIFE:
+			numbers.remove_at(i)
+	if game.hp < hero_hp:
+		_number(game.hero, hero_hp-game.hp, true)
+	hero_hp = game.hp
 	for flash in flashes:
 		flash.age += delta
 	flashes = flashes.filter(func(f): return f.age < 0.17)
@@ -27,8 +46,12 @@ func _physics_process(delta: float) -> void:
 		var enemy := game.enemies[i]
 		var visual := game.visuals[i]
 		current[visual] = enemy.hp
+		var before: int = previous_hp.get(visual, enemy.hp)
 		if enemy.hp < previous_hp.get(visual, enemy.max_hp):
-			_feedback(Vector2(enemy.x, enemy.get("floor_y", enemy.get("y", game.GROUND))-30), Sound.Cue.HIT, Color(COLORS[game.weapon]))
+			var feet := Vector2(enemy.x, enemy.get("y", enemy.get("floor_y",game.GROUND)))
+			if enemy.hp < before and (not enemy.has("summoner") or game.enemies[enemy.summoner].hp > 0):
+				_number(feet, before-enemy.hp, false)
+			_feedback(feet - Vector2(0,30), Sound.Cue.HIT, Color(COLORS[game.weapon]))
 	previous_hp = current
 	# hurt_player assigns these exact windows after the countdown tick.
 	if game.invulnerable != last_invulnerability:
@@ -43,7 +66,35 @@ func _feedback(point: Vector2, event: Sound.Cue, tint: Color) -> void:
 	sound.cue(event, game.weapon if event == Sound.Cue.HIT else 1)
 	flashes.append({p=point, age=0.0, tint=tint, event=event, id=game.weapon})
 
+func _number(feet: Vector2, amount: int, incoming: bool) -> void:
+	if numbers.size() >= LIMIT:
+		numbers.pop_front()
+	# Leave the name, charge meter and ground lane clear. Stack nearby hits.
+	var point := feet - Vector2(0, 130)
+	if incoming:
+		point.x -= game.facing * 38
+	# Near the upper edge, place text beside the actor instead of above the HUD.
+	if game.camera.world_to_screen(point).y < 80:
+		point = feet + Vector2(48 if feet.x < game.hero.x else -48, -22)
+	var origin := point
+	for slot in LIMIT:
+		point = origin + Vector2([0,48,-48,96][slot / 4], -20 * (slot % 4))
+		var occupied := false
+		for other in numbers:
+			if absf(other.p.x-point.x) < 44 and absf(other.p.y-point.y) < 20:
+				occupied = true
+				break
+		if not occupied:
+			break
+	numbers.append({p=point, age=0.0, text=("-" if incoming else "") + str(amount), incoming=incoming})
+
 func _draw() -> void:
+	if game.hp > 0 and not game.won:
+		var marker: Vector2 = game.player_visual.position - Vector2(0,60)
+		for side in [-1,1]:
+			var end := marker + Vector2(6*side,-5)
+			draw_line(marker,end,Color("14111d"),5)
+			draw_line(marker,end,Color("9effdd"),2)
 	if game.attack_time > 0 and game.hp > 0 and game.dodge_time <= 0 and game.invulnerable <= 0.50:
 		_trail()
 	for flash in flashes:
@@ -57,6 +108,12 @@ func _draw() -> void:
 		draw_rect(Rect2(head - Vector2.ONE, Vector2(5, 5)), Color(tint, strength * 0.23))
 		draw_rect(Rect2(head, Vector2(2, 2)), tint.lightened(strength * 0.8))
 
+	for n in numbers:
+		var alpha := minf(1, (LIFE-n.age)*6)
+		var tint := Color("ff8882") if n.incoming else Color("fff3bf")
+		var point: Vector2 = (n.p - Vector2(game.camera_x + 32, n.age*28)).round()
+		draw_string_outline(game.font,point,n.text,HORIZONTAL_ALIGNMENT_CENTER,64,15,4,Color(Color.BLACK,alpha))
+		draw_string(game.font,point,n.text,HORIZONTAL_ALIGNMENT_CENTER,64,15,Color(tint,alpha))
 
 func _impact(f: Dictionary) -> void:
 	var center: Vector2 = (f.p - Vector2(game.camera_x,0)).round()

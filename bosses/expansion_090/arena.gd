@@ -40,4 +40,5 @@ func cleared() -> bool:
 
 func _draw() -> void:
 	super._draw()
+	draw_set_transform_matrix(camera.screen_space())
 	draw_string(font,Vector2(120,79),"Practice    ·    1–8 select or restart encounter",1,400,12,Color.WHITE)

@@ -62,10 +62,14 @@ func paint(canvas: Node2D, enemy: Dictionary, feet: Vector2) -> void:
 		hand.x = facing * (lean + hand.x)
 		weapon(canvas, feet + hand.round(), charge, strike, Color.WHITE.lerp(tint, 0.42))
 	canvas.draw_set_transform(Vector2.ZERO)
+	if kind == 3 and canvas.has_node("HUD"):
+		return
 	var bar := feet - Vector2(16, height + 12)
 	canvas.draw_rect(Rect2(bar, Vector2(32, 3)), Color("3a2831"))
 	canvas.draw_rect(Rect2(bar, Vector2(32.0 * enemy.hp / enemy.max_hp, 3)), Color("c25858"))
-	if charge > 0:
+	if enemy.has("brain"):
+		warning(canvas, enemy.brain, bar + Vector2(16,5))
+	elif charge > 0:
 		canvas.draw_rect(Rect2(bar + Vector2(0, 4), Vector2(ceilf(32 * charge), 2)), Color("ffba52"))
 
 const Armory = preload("res://visuals/armory.gd")
@@ -81,3 +85,19 @@ func weapon(canvas: Node2D, hand: Vector2, charge: float, strike: float, tint: C
 		canvas.draw_texture(Armory.BOWS[ceili(charge * 2)], Vector2(-18, -17), tint)
 	elif kind == 0:
 		Armory.draw(canvas, 6, hand, 0.39 - charge * 0.95 + strike * 1.23, 1.1, facing, tint)
+
+# Read the attack clock directly, including freezes, interrupts and haste.
+static func warning_progress(ai) -> float:
+	if ai.state != ai.State.WINDUP or ai.anticipation <= 0:
+		return -1.0
+	return clampf(1.0 - ai.remaining / ai.anticipation, 0, 1)
+
+static func warning(canvas: Node2D, ai, anchor: Vector2) -> void:
+	var progress := warning_progress(ai)
+	if progress < 0:
+		return
+	var edge := anchor.round() - Vector2(18,0)
+	canvas.draw_rect(Rect2(edge - Vector2(1,1), Vector2(38,6)), Color("130d19"))
+	canvas.draw_rect(Rect2(edge,Vector2(36,4)), Color("b93139"))
+	canvas.draw_rect(Rect2(edge,Vector2(36*progress,4)), Color("ffdf76"))
+	canvas.draw_rect(Rect2(edge+Vector2(35,0),Vector2(1,4)), Color.WHITE)

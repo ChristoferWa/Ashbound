@@ -193,6 +193,8 @@ func paint(c: Node2D, enemy: Dictionary, feet: Vector2) -> void:
 		var badge: Array = BADGES[enemy.modifier]
 		var title: String = badge[0] + " " + enemy.modifier.capitalize()
 		c.draw_string(ThemeDB.fallback_font,bar-Vector2(38,4),title,HORIZONTAL_ALIGNMENT_CENTER,110,10,Color(badge[1]))
-	if pose == "windup" or ai.guarding:
-		var title: String = ai.attack if pose == "windup" else "BLOCK"
+	warning(c, ai, bar + Vector2(17,5))
+	if ai.state == ai.State.WINDUP or ai.guarding:
+		var title: String = ai.attack if ai.state == ai.State.WINDUP else "BLOCK"
+		c.draw_string_outline(ThemeDB.fallback_font,bar-Vector2(38,18 if enemy.elite else 5),title,HORIZONTAL_ALIGNMENT_CENTER,110,11,4,Color("100e20"))
 		c.draw_string(ThemeDB.fallback_font,bar-Vector2(38,18 if enemy.elite else 5),title,HORIZONTAL_ALIGNMENT_CENTER,110,11,Color("ffe07d"))

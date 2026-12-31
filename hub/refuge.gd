@@ -18,6 +18,7 @@ func _ready() -> void:
 	if service == null:
 		service = preload("res://hub/preview_service.gd").new()
 	hero = Vector2(Hall.STATIONS[0] + 47, GROUND)
+	camera.enter(self, Rect2(0, 0, WIDTH, Hall.DEPTH))
 	facing = -1
 	$Mobile.register_action("interact", "USE", Vector2(0.50, 0.91), 64)
 	$Mobile.register_action("heal", "HEAL", Vector2(0.30, 0.03), 40)
@@ -79,7 +80,7 @@ func _physics_process(delta: float) -> void:
 	if id != "":
 		var index := IDS.find(id)
 		prompt.text = id.capitalize() if OS.has_feature("mobile") else "%s   ·   E" % id.capitalize()
-		prompt.position = Vector2(Hall.STATIONS[index] - roundf(camera_x) - 78, 176)
+		prompt.position = camera.world_to_screen(Vector2(Hall.STATIONS[index], 176)) - Vector2(78, 0)
 
 func nearby_npc() -> String:
 	for i in IDS.size():

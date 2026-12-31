@@ -87,6 +87,14 @@ func _run() -> void:
 	var stats := service.run_stats
 	for kind in 13:
 		Ledger.encounter(stats, kind, true, kind == 4)
+	var expected_bestiary: Dictionary = stats.bestiary.duplicate()
+	# Checkpoint capture also records living room species with zero kills.
+	for enemy in host.enemies:
+		var observed := Ledger.fresh()
+		Ledger.encounter(observed, enemy.kind)
+		expected_bestiary.merge(observed.bestiary)
+	for kind in 13:
+		assert(expected_bestiary[Ledger.SPECIES[kind]] == 1)
 	Ledger.discover(stats, item, true)
 	stats.playtime_ms = 68000
 	assert(service.capture_checkpoint(host))
@@ -132,7 +140,7 @@ func _run() -> void:
 	assert(service.load_profile() and not service.has_checkpoint())
 	assert(not service.settle(id, "victory", 10) and service.profile.ash_shards == 62)
 	assert(service.profile.statistics.enemies_defeated == 13)
-	assert(service.profile.statistics.bosses_defeated == 4 and service.profile.statistics.bestiary.size() == 15)
+	assert(service.profile.statistics.bosses_defeated == 4 and service.profile.statistics.bestiary == expected_bestiary)
 	assert(service.profile.statistics.completed_runs == 1 and service.profile.statistics.longest_run_ms == 68000)
 	assert(service.profile.statistics.weapon_usage.spear == 1 and service.profile.weapon_discoveries.spear)
 	# Recovery itself repairs the backup, before another save is attempted.

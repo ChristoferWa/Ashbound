@@ -121,6 +121,7 @@ func load_room() -> void:
 	art.configure_room(data, data.get("room_seed", data.room_id.hash()), camera_x)
 	add_child(art)
 	traversal.configure(self, data)
+	camera.enter(self, Rect2(0, traversal.ceiling, data.width, data.ground_y + 180 - traversal.ceiling), data.ground_y)
 	if data.has("traversal") or traversal.BIOMES.has(biome):
 		traps.clear()
 	if traversal.enabled:

@@ -3,9 +3,9 @@ extends RefCounted
 const PATH := "user://touch_controls_v2.cfg"
 const REFERENCE := Vector2(640, 360)
 const DEFAULTS := {
-	"joystick": Vector2(85, 290),
-	"jump": Vector2(510, 325), "attack": Vector2(606, 269),
-	"dodge": Vector2(606, 331), "parry": Vector2(535, 250),
+	"joystick": Vector2(48, 306),
+	"jump": Vector2(530, 318), "attack": Vector2(602, 240),
+	"dodge": Vector2(602, 318), "parry": Vector2(530, 240),
 }
 
 var defaults := {}
@@ -24,7 +24,8 @@ func _init(filename := PATH) -> void:
 	if preference is bool:
 		automatic = preference
 	for id in DEFAULTS:
-		register(id, DEFAULTS[id] / REFERENCE, 96.0 if id == "joystick" else 52.0)
+		var diameter := 96.0 if id == "joystick" else (58.0 if id == "attack" else 52.0)
+		register(id, DEFAULTS[id] / REFERENCE, diameter, 0.8 if id == "joystick" else 0.68)
 
 func register(id: String, center: Vector2, diameter := 52.0, opacity := 0.8) -> void:
 	if defaults.has(id):

@@ -30,24 +30,19 @@ func paint(g: Node2D, e: Dictionary, feet: Vector2) -> void:
 				var ray := Vector2.RIGHT.rotated(i*TAU/16)
 				g.draw_line(center+ray*death_time*90, center+ray*death_time*120,Color(tint,1-death_time/.8),3)
 			g.draw_arc(center,death_time*95,0,TAU,48,Color.WHITE,1)
+			g.draw_set_transform_matrix(g.camera.screen_space())
 			g.draw_string(g.font,Vector2(250,92),"VANQUISHED",1,140,16,tint)
+			g.draw_set_transform_matrix(Transform2D.IDENTITY)
 		return
 	var wind: bool = b.state == b.State.WINDUP
 	var active: bool = b.state == b.State.ACTIVE
-	var progress: float = 1-b.remaining/b.anticipation if wind else 0.0
-	var label: String = b.attack if wind else ""
-	if b.state == b.State.RECOVER:
-		label = "Broken" if b.interrupted else ("Exposed" if kind == 41 else "")
-	g.draw_rect(Rect2(137,35,366,29),Color("100e20"))
-	g.draw_string(g.font,Vector2(140,50),"The %s   ·   P%d   %s" % [Kinds.IDS[kind].capitalize(),b.phase,label],1,360,13,tint)
-	g.draw_line(Vector2(143,58),Vector2(143+354.0*e.hp/e.max_hp,58),tint,5)
-	if kind < 44:
-		g.draw_line(Vector2(320,54),Vector2(320,62),Color.WHITE,2)
+	var progress: float = warning_progress(b)
 	for z in b.zones:
 		var base := Vector2(z.x-g.camera_x,g.GROUND)
 		var left := base-Vector2(z.radius,0)
 		var right := base+Vector2(z.radius,0)
 		g.draw_rect(Rect2(left-Vector2(0,z.height),Vector2(z.radius*2,z.height)),Color(tint,.16 if wind else .42))
+		g.draw_line(left,right,Color("100e20"),7)
 		g.draw_line(left,right,tint,4)
 		g.draw_line(left,left.lerp(right,progress if wind else 1.0),Color.WHITE,2)
 		if wind:
@@ -64,7 +59,7 @@ func paint(g: Node2D, e: Dictionary, feet: Vector2) -> void:
 	if wind and b.attack in ["Rime bolts","Vespers","Nightfall"]:
 		for h in ([22,69] if b.attack == "Vespers" else [22]):
 			var start := feet-Vector2(0,h)
-			g.draw_line(start,start+Vector2(e.dir*640,0),Color(tint,.65),2)
+			g.draw_line(start,start+Vector2(e.dir*g.camera.view_size().x,0),Color(tint,.65),2)
 	var size := 1.5 if kind < 44 else 1.18
 	var lean := -.22*progress if wind else .0
 	if active:

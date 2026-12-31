@@ -1,6 +1,7 @@
 extends "res://hub/pixel.gd"
 
 const STATIONS := [151, 349, 559, 769, 979]
+const DEPTH := 440.0 # Painted height, the camera shows more floor than before.
 const COLORS := [Color("ff743b"), TEAL, VIOLET, GOLD, Color("91caff")]
 const STONES := [Color("30293c"), Color("382f41"), Color("292637"), Color("433545")]
 var decor := {"forge":0, "flasks":0, "relics":0}
@@ -55,6 +56,7 @@ func _draw() -> void:
 		block(0, 307+y*5, 1120, 5, Color(INK, 0.12 + y*0.078))
 	for i in 120:
 		block(rng.randi_range(0,1120), rng.randi_range(295,299), rng.randi_range(2,8), 3, STONE)
+	block(0, 367, 1120, DEPTH-367, INK)
 
 func arch(x: int) -> void:
 	# Two stepped lancets framing the open sky.

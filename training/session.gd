@@ -17,6 +17,8 @@ var _direct := 0
 func _ready() -> void:
 	# Mount only a local equipment inspector. Skip campaign startup.
 	inventory_ui.mount(self)
+	# The chamber is exactly one screen, so it keeps its scale and never scrolls.
+	camera.enter(self, Rect2(0, 0, 640, 360))
 	$Mobile.register_action("interact", "TALK", Vector2(.5,.91),64)
 	$Mobile.action_pressed.connect(_action)
 	select_equipment("greatsword", "shield", 0)
@@ -168,7 +170,6 @@ func _simulate(delta: float) -> void:
 	_direct = 0
 	super._simulate(delta)
 	hero.x = clampf(hero.x, 32, 606)
-	camera_x = 0
 	# Count actual status ticks and chain lightning without duplicating direct hits.
 	for target in enemies:
 		before -= int(target.hp)
