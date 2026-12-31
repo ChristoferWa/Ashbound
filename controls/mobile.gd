@@ -67,22 +67,27 @@ func register_action(id: String, label: String, center: Vector2, diameter := 52.
 			$Editor.start(layout)
 		$Surface.queue_redraw()
 
+static func safe_rect(visible: Rect2, screen: Rect2, screen_transform: Transform2D) -> Rect2:
+	var clipped := visible.intersection(screen_transform.affine_inverse() * screen)
+	return clipped if clipped.has_area() else visible
+
+static func playable_rect(bounds: Rect2) -> Rect2:
+	# Reserve the editor toolbar even in play so controls never shift between modes.
+	var bar := minf(44, bounds.size.y / 3)
+	return Rect2(bounds.position + Vector2(0, bar), bounds.size - Vector2(0, bar))
+
 func reflow() -> void:
 	clear_input()
 	var viewport := get_viewport()
 	safe = viewport.get_visible_rect()
 	if OS.has_feature("mobile"):
 		var screen := Rect2(DisplayServer.get_display_safe_area())
-		var clipped := safe.intersection(viewport.get_screen_transform().affine_inverse() * screen)
-		if clipped.has_area():
-			safe = clipped
-	# Keep the toolbar outside the playable region even when it is hidden.
-	var bar := minf(44, safe.size.y / 3)
-	area = Rect2(safe.position + Vector2(0, bar), safe.size - Vector2(0, bar))
+		safe = safe_rect(safe, screen, viewport.get_screen_transform())
+	area = playable_rect(safe)
 	$Gear.position = safe.position + Vector2(safe.size.x - 42, 2)
 	$Gear.size = Vector2(40, 40)
 	$Editor.position = safe.position
-	$Editor.size = Vector2(safe.size.x, bar)
+	$Editor.size = Vector2(safe.size.x, area.position.y - safe.position.y)
 	for panel in [$Menu, $Comparison]:
 		panel.reset_size()
 		panel.position = safe.get_center() - panel.size / 2
@@ -99,6 +104,11 @@ func _draw_gear() -> void:
 
 func _process(_delta: float) -> void:
 	if mode == Mode.PLAY:
+		if get_tree().paused and not held.is_empty():
+			clear_input()
+		# Room resets can empty the shared game.fingers dictionary.
+		if joystick_finger != -1 and not held.has(joystick_finger):
+			_release(joystick_finger)
 		context_label = _context()
 		$Surface.queue_redraw()
 
@@ -136,21 +146,34 @@ func _icon(surface: Control, id: String, point: Vector2, radius: float, ink: Col
 			if rows[y][x] == "#":
 				surface.draw_rect(Rect2(start+Vector2(x,y)*px,Vector2.ONE*px),ink)
 
+func visual_radius(id: String, radius: float) -> float:
+	return radius * 0.875 if id == "joystick" and mode == Mode.PLAY else radius
+
 func _draw_buttons() -> void:
 	var surface: Control = $Surface
 	for id in layout.entries:
 		if not _visible_action(id):
 			continue
 		var circle := layout.circle(id, area)
+		circle.z = visual_radius(id, circle.z)
 		var point := Vector2(circle.x, circle.y)
 		var active: bool = ($Editor.selected == id if mode == Mode.EDIT else is_held(id))
-		var ink := Color("ffe6b4") if active else Color("ecbd76")
 		var alpha: float = layout.entries[id].opacity
-		surface.draw_circle(point, circle.z, Color(Color("92542f" if active else "201b2d"), alpha))
+		if id == "joystick" and mode == Mode.PLAY:
+			active = joystick_finger != -1
+			if not active:
+				alpha *= 0.5
+		var ink := Color("ffe6b4") if active else Color("ecbd76")
+		# Keep the world visible through the pad even at full stick deflection.
+		var fill := alpha * 0.45 if id == "joystick" and mode == Mode.PLAY else alpha
+		surface.draw_circle(point, circle.z, Color(Color("92542f" if active else "201b2d"), fill))
 		ink.a = alpha
 		surface.draw_arc(point, circle.z - 1, 0, TAU, 48, ink, 2, true)
 		if id == "joystick":
-			surface.draw_circle(point+Vector2(joystick_axis, 0.65 if joystick_down else 0.0).limit_length() * circle.z * 0.55,circle.z*0.45,Color(ink,0.65))
+			var offset := Vector2(joystick_axis, 0.65 if joystick_down else 0.0).limit_length()
+			var knob := point + offset * circle.z * 0.55
+			surface.draw_circle(knob, circle.z * 0.45, Color(ink, fill))
+			surface.draw_arc(knob, circle.z * 0.45, 0, TAU, 32, ink, 1.5, true)
 			continue
 		if mode == Mode.PLAY and id not in ["interact","heal"]:
 			_icon(surface,id,point,circle.z,ink)
@@ -195,16 +218,33 @@ func clear_input() -> void:
 	if is_node_ready():
 		$Editor.finger = -1
 		$Surface.queue_redraw()
-	for id in layout.entries:
-		if id in previous:
+	var released := {}
+	for id in previous:
+		if id != "" and not released.has(id):
+			released[id] = true
 			action_released.emit(id)
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT and is_node_ready():
-		clear_input()
+	if not is_node_ready():
+		return
+	match what:
+		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+			clear_input()
+		NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN:
+			reflow()
+
+func _release(index: int) -> void:
+	if joystick_finger == index:
+		joystick_down = false
+		joystick_finger = -1
+		joystick_axis = 0.0
+	_transition(index, "")
+	held.erase(index)
 
 func _input(event: InputEvent) -> void:
 	if mode == Mode.PLAY and get_tree().paused:
+		if not held.is_empty() or joystick_finger != -1:
+			clear_input()
 		return
 	if event is InputEventKey and event.physical_keycode == KEY_L and mode == Mode.PLAY:
 		game._input(event)
@@ -236,16 +276,15 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				pause_game()
 				return
+			if held.has(index) or joystick_finger == index:
+				_release(index)
+			if joystick_finger != -1 and not held.has(joystick_finger):
+				_release(joystick_finger)
 			held[index] = ""
 			if hit(event.position) == "joystick" and joystick_finger == -1:
 				joystick_finger = index
 		else:
-			_transition(index, "")
-			if joystick_finger == index:
-				joystick_down = false
-				joystick_finger = -1
-				joystick_axis = 0.0
-			held.erase(index)
+			_release(index)
 			return
 	if held.has(index):
 		if joystick_finger == index:
