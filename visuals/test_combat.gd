@@ -10,7 +10,9 @@ func run():
 	var game = load("res://main.tscn").instantiate()
 	root.add_child(game)
 	game.set_physics_process(false)
-	game.get_node("HUD").hide() # 0.4 HUD only knows IDs 0–2.
+	game.enemies.clear()
+	game.visuals.clear()
+	game.Registry.spawn(game,game.hero.x+30,0)
 	var player = game.player_visual
 	var fx = game.get_node("CombatEffects")
 	fx.set_physics_process(false)
@@ -30,8 +32,10 @@ func run():
 				await process_frame
 	for stream in Sound.SOUNDS:
 		assert(stream.get_length() > 0.1 and stream.get_length() < 0.5)
+	game.attack_time = 0
 	game.weapon = 0
 	game.enemies[0].x = game.hero.x+30
+	game.perform("attack")
 	game.strike()
 	fx._physics_process(0.016)
 	assert(fx.flashes.size() == 1 and fx.flashes[0].event == Sound.Cue.HIT)

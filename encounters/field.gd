@@ -139,13 +139,6 @@ func _physics_process(delta: float) -> void:
 func _draw() -> void:
 	if run == null or _room.is_empty():
 		return
-	var status := "%d gold   %d ore   Bag %d   Flask %d/%d" % [
-		run.gold, run.materials.get("ore",0), run.bag.size(), run.flask.charges, int(run.flask.get("max_charges")) if run.flask is RunFlask else 2]
-	if run.flask.cooldown > 0:
-		status += "  %.1fs" % run.flask.cooldown
-	if run.ward:
-		status += "   Ward"
-	draw_string(ThemeDB.fallback_font, Vector2(10,49 - _game.position.y), status, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("ffda94"))
 	var offset := Vector2(_game.camera_x, 0)
 	for site in _sites:
 		var point: Vector2 = (site.point - offset).round()
