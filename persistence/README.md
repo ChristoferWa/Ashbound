@@ -59,15 +59,15 @@ Treat `checkpoint` as read-only. The sample host handles the following calls.
 | `load_profile()` | Before enabling play. A missing directory starts fresh. An unusable run is quarantined and the profile still loads. Only an unusable profile disables writes. |
 | `save_profile()` | After profile purchases, unlocks, relic changes or achievement grants. The service also handles application pause. |
 | `begin_run(host)` | After new-run initialization. Refuses an existing checkpoint. |
-| `capture_checkpoint(host)` | After room entry, clear or a cleared-room transaction. Rejects partial kills, history rollback and dead hosts. |
+| `capture_checkpoint(host, reward)` | After room entry, clear or a cleared-room transaction. Rejects partial kills, history rollback and dead hosts. The optional `reward` credits what the room paid, inside the commit. Never credit rewards outside these calls. |
 | `has_checkpoint()` | Decide whether to offer Continue. |
 | `restore_checkpoint(host, service.checkpoint)` | On explicit Continue with the host paused. |
-| `claim_reward(run_id, event_id, shards)` | For independent permanent rewards. Use the same stable event ID on every retry. True means paid and saved, exactly once. |
-| `settle(run_id, outcome, shards)` | Synchronously on death or victory before showing results. `shards` is the ledger event named after the outcome. If the campaign already paid the same amount for it, nothing is added. A different amount is refused. |
+| `claim_reward(run_id, event_id, shards)` | For independent permanent rewards. Use the same stable event ID on every retry. True means paid and saved, exactly once. `victory`, `death` and `abandon` are reserved for `settle`. |
+| `settle(run_id, outcome, shards)` | Synchronously on death or victory before showing results. `shards` is the ledger event named after the outcome. If the campaign already paid the same amount for it, nothing is added. A different amount is refused. Credits that belong to the ending go in the optional fourth argument, a callable that runs inside the commit. False with `settlement_pending()` means that the result waits: show `settlement_notice()`. |
 | `clear_checkpoint()` | After explicit abandon confirmation. |
 
-After `load_profile()`, show `quarantine_notice` to the player when it is not
-empty. The release router does.
+After `load_profile()`, show `recovery_notice` and `quarantine_notice` to the
+player when they are not empty. The release router does.
 
 The profile owns `ash_shards`, `progression`, `relics`, `achievements`,
 `weapon_discoveries`, `statistics`, independent reward `claims` and
@@ -259,10 +259,11 @@ timeout 30 godot --headless -s persistence/test_campaign.gd
 timeout 120 godot --headless -s persistence/test_integrity.gd
 timeout 120 godot --headless -s persistence/test_recovery.gd
 timeout 120 godot --headless -s persistence/test_permanence.gd
+timeout 180 godot --headless -s persistence/test_transactions.gd
 ```
 
-The last three also open the release scene on `user://ashbound/`. If the
-directory exists, `test_integrity.gd` skips that case and the other two
+The last four also open the release scene on `user://ashbound/`. If the
+directory exists, `test_integrity.gd` skips that case and the other three
 fail. Set `XDG_DATA_HOME` to an empty directory first. Script errors in its output are failures too.
 
 For Android QA, background and force-stop during combat, after buying,

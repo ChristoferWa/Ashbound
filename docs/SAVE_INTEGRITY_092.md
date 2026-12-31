@@ -1,7 +1,7 @@
 # Save Integrity 0.9.2
 
-Correction of the findings in two independent reviews of PR #31 (both: no go). The
-first covered `588b153`, the second `1505694`.
+Correction of the findings in three independent reviews of PR #31 (all: no go). The
+first covered `588b153`, the second `1505694`, the third `120127b`.
 How saving works in general is described in `persistence/README.md`.
 
 ## Scope
@@ -59,17 +59,22 @@ the original file byte for byte. No quarantine file is created.
 2. A copy counts only if it can be migrated, has a valid profile, is accepted by
    `can_restore_profile` of both services, and owns every relic it has paid for. The
    answer depends on the copy alone, never on the account in memory.
-3. A copy that lacks a purchase or receipt that an accepted earlier copy has is refused.
+3. A copy that contradicts the permanent history of an accepted earlier copy is
+   refused, see "Permanent history".
 4. The highest remaining generation wins. Only if there is none, a second pass accepts
-   a copy whose lost relics are proven by its own ledger, and puts them back.
-5. Files older than what this session has already saved are refused.
+   a copy whose lost relics are proven by its own ledger, and puts them back. The
+   ledger must add up without any adjustment.
+5. Files that lack permanent history this session has already saved are refused. An
+   older checkpoint with the same history is accepted: this guards what the player
+   owns, not the generation.
 6. `save.refused.*` files that are at least as new as the winner are read again. They
    take part in steps 8 and 9 as if they were still in their old place.
 7. `Store.recover` stores every refused copy that is at least as new, then promotes a
    winning journal, then repairs `save.bak`. Only then are the services restored. If a
    step fails, saving stays disabled and the services are as before.
 8. The run is judged separately. An unusable run, or one that has ended, is
-   quarantined and never costs the profile.
+   quarantined and never costs the profile. A run whose victory is already paid is
+   completed: it is settled and counted, without another payment.
 9. New commits are numbered past every known copy.
 10. A commit is refused if the services would not accept it at the next start.
 
@@ -99,6 +104,80 @@ is in place until the kept copy has been read back.
   without a receipt.
 - Purchases, receipts and ownership are only ever added.
 - A receipt and its payment are in the same commit, or neither is.
+
+## What a save call guarantees
+
+These are one commit each. Everything in the row is saved, or nothing is.
+
+| Action | In the same commit |
+|---|---|
+| Clearing a room | Checkpoint, boss, biome, elite and miniboss rewards, weapon discoveries |
+| Ending a run | Rewards of the last room, victory and first victory, receipts, statistics, `settled`, removal of the checkpoint |
+| `claim_reward` | Receipt and payment |
+| Purchase | Price paid, ownership, balance |
+
+The exception is `boss_reward_for`, a hook that the release does not use. It is a
+commit of its own before the ending, and is paid once per room.
+
+**The commit point is a complete `save.pending` that has been read back.** Before it
+nothing has happened. After it the next start finds the new save, whatever happens to
+`save.bak` and the rename.
+
+| Result | `Store.outcome` | Meaning | Afterwards |
+|---|---|---|---|
+| true | `SAVED` | The new state is the save, also after a restart | If the rename failed, nothing more is saved until a reload |
+| false | `FAILED` | The old state is the save, also after a restart | The caller may retry. After a failed journal it has to reload first |
+| false | `UNKNOWN` | The journal could not be verified and not be removed | Nothing more is saved. Only a reload can tell |
+
+A journal that fails its verification is removed, so `UNKNOWN` needs two errors. It is
+never reported as saved. No later operation can build on the guess, because the store
+refuses every write until files and memory have been compared by a reload.
+
+### A run that has ended but is not saved
+
+`settle` keeps the result in memory as a pending settlement. The account in play then
+shows the rewards. Until they are on disk every other save is refused, and
+`save_profile`, an application pause, another `settle` and every choice in the refuge
+try the settlement first. The first outcome stands.
+
+- When it succeeds: the run has ended, paid once.
+- If the game stops before that: the disk has the run without any of its final
+  rewards, and it can be continued and won. Nothing about the pending settlement is
+  stored, so there is nothing to clean up. Rewards of earlier rooms stay.
+- If the ending is refused before it reaches the disk, the credits are taken back.
+
+A room reward that cannot be saved is taken back too, and the room cannot be left until
+its checkpoint is saved. The archivist and the refuge say whether to free storage and
+retry, or to restart.
+
+### Permanent history
+
+A newer copy must have everything the newest accepted older copy has. Only what the
+older copy has is compared, so a profile from before a field existed is never refused
+for lacking it.
+
+| Kind | Fields | Rule |
+|---|---|---|
+| Permanent, only grows | `characters.unlocked` with retired IDs, `achievements`, `weapon_discoveries`, `arsenal_discoveries`, `relics.owned`, ledger `owned` | No ID may disappear |
+| Permanent, written once | `settled`, `claims`, ledger `claims`, `prices`, `relic_spending` | Same key, same value |
+| Lifetime counters | `statistics`, with `bestiary`, `weapon_usage`, `discovered_items` and the optional secret fields | May not go down or disappear |
+| Set by a migration only | Ledger `adjustment` | Same value. If only the older copy, just migrated, has one, a newer copy that adds up without it wins |
+| May change | `characters.selected`, `relics.loadout`, new keys | Not compared |
+| Derived | `ash_shards`, ledger `balance` | Checked inside each copy |
+| Run | `run`, `unproven_slots` | Judged separately |
+
+Values are compared with saved history, never with the catalog of today. Counters are
+not merged: a refused copy is kept as a file, and nothing is picked from it. This finds
+damage and contradictions. It is no protection against somebody who edits all copies.
+
+### Numbers near the end of the range
+
+The next number is one past the highest known. When that reaches 2^53, the current save is
+first written again with an ordinary number, unchanged, to `save.pending`, `save.bak`
+and `save`. Only when all three are done may new content use the ordinary numbers. A
+stop or error on the way leaves copies with the same content, so it does not matter
+which one wins. If it cannot be completed, the commit fails and nothing has changed.
+Renumbering happens once, not at every save.
 
 ## Findings of the first review
 
@@ -227,9 +306,8 @@ The tests are in `persistence/test_permanence.gd`. The case name is in brackets.
 ### L1 – generation overflow
 
 - **Correction:** 2^53 and above is not a number the game could have reached. Such a copy
-  loads, but the next save counts on from the highest sane number. Until the rename the
-  old save wins, so a stop leaves the state before the commit. A failed rename is
-  therefore reported as a failed save in this case.
+  loads, but the next save counts on from the highest sane number. How this is done was
+  replaced after the third review, see R2-H1.
 - **Tests:** [generations], [stops_other]
 
 ### 8A – what proves that a run has ended
@@ -259,13 +337,72 @@ During recovery, with a waiting quarantine, after a purchase and after a settlem
 could not be saved. No fault was found, before or after the correction. [pauses],
 [release]
 
+## Findings of the third review
+
+All were reproduced on `120127b` with the scripts of the review. The tests are in
+`persistence/test_transactions.gd`, the case name is in brackets. They start from
+`fixtures/0.9.1-last-boss.save`, a run in front of the last boss (biome 8, generation 69,
+261 shards). It was written by the 0.9.1 code (`9bd8e7c`) for the review and is its
+`last-run.save`, SHA-256
+`a19d6ec1918daf4c66b3f494682ce9ca7202f99bcb4765b02ae66591f260097c`.
+
+### R2-B1 – a victory was paid while the run went on
+
+- **Cause:** the campaign credited the ledger before `settle`. When that failed, the
+  credit stayed in memory and the next pause saved it together with the old checkpoint.
+  Rooms had the same gap before their checkpoint.
+- **Correction:** `settle` and `capture_checkpoint` take the reward as a callable and run
+  it inside their commit. The pending settlement above.
+- **Saves already damaged this way:** they are completed when they are loaded.
+- **Tests:** [last_boss] [last_retries] [last_faults] [last_stops] [endings] [rooms]
+
+### R2-B2 – characters and statistics could disappear
+
+- **Cause:** `_keeps` did not look at them.
+- **Correction:** "Permanent history". Without a better copy the save still loads, and the
+  original is kept as `save.account.*`.
+- **Tests:** [history] 20 kinds of loss × 3 places × 3 starts, and each one alone.
+
+### R2-B3 – contradicting amounts replaced a good backup
+
+- **Cause:** `_keeps` compared the keys of receipts, not their values.
+- **Correction:** amounts, prices, relic payments and adjustments are compared. A relic is
+  never repaired from a ledger with an adjustment. A single old copy still keeps its
+  balance, as two older tests require.
+- **Tests:** [money]
+
+### R2-H1 – wrong answers after an extreme generation
+
+- **Cause:** the new save had a lower number than the copy it had to beat.
+- **Correction:** "Numbers near the end of the range".
+- **Tests:** [extremes] 7 numbers × 3 places × 3 calls × 6 errors, [extreme_stops]
+
+### R2-M1 – a refused reward could be on disk
+
+- **Correction:** `Store.outcome`, removal of an unverified journal.
+- **Tests:** [unconfirmed]
+
+### Smaller findings
+
+- **A, session guard:** intended, see step 5. A test holds it.
+- **B, `unproven_slots`:** a ledger with purchases overrules it. It ends with the run,
+  however the run ends. [slots]
+- **C, old evidence:** a quarantine file from before the loaded save no longer blocks its
+  run. Evidence from the same save or later does. [evidence]
+- **D, event IDs:** `claim_reward` refuses `victory`, `death` and `abandon`. [evidence]
+- **E, standalone campaign:** a failed Continue builds a whole new world behind the menu.
+  The router discards the scene, as before. [notices]
+- **F, notice:** the router tells the player when an older copy took over, and that recent
+  progress may be missing. It then promises nothing about permanent progress. [notices]
+
 ## Test results
 
 Godot 4.5.1.stable.official.f62fdbde1, headless, a new `XDG_DATA_HOME` per script.
-45 of 45 scripts pass, without script or parse errors.
+46 of 46 scripts pass, without script or parse errors.
 
-- `test_permanence.gd`: 29763 checks, 0 failures. On `1505694`: 31613 checks, 5545
-  failures (the number differs because the old code makes other writes to stop at).
+- `test_transactions.gd`: 44068 checks, 0 failures.
+- `test_permanence.gd`: 30753 checks, 0 failures. It was 29763 on `120127b`: renumbering
+  adds writes to stop at. The table below is from `120127b`.
 - `test_integrity.gd`: 800 checks, 0 failures.
 - `test_recovery.gd`: 1082 checks, 0 failures. On `bef4916` 423 of 1078 failed.
 
@@ -285,6 +422,31 @@ Godot 4.5.1.stable.official.f62fdbde1, headless, a new `XDG_DATA_HOME` per scrip
 | release | 24 | 0 | 2 of 14 |
 
 Twelve safeguards were removed one at a time, by hand. Each time the case for it failed.
+
+| Case in `test_transactions.gd` | Checks | Failures now | Failures on `120127b` |
+|---|---|---|---|
+| last_boss | 110 | 0 | 16 |
+| last_retries | 506 | 0 | 148 |
+| last_faults | 255 | 0 | 37 of 254 |
+| last_stops | 1181 | 0 | 0 |
+| endings | 22 | 0 | 13 |
+| rooms | 20 | 0 | 9 |
+| history | 755 | 0 | 237 |
+| money | 1234 | 0 | 250 |
+| extremes | 13986 | 0 | 446 |
+| extreme_stops | 25752 | 0 | 0 of 13872 |
+| unconfirmed | 195 | 0 | 18 |
+| slots | 21 | 0 | 1 |
+| evidence | 17 | 0 | 13 |
+| notices | 14 | 0 | 7 |
+
+`last_stops` and `extreme_stops` pass on `120127b` too: a killed process was handled there,
+ordinary errors were not. `last_faults` stops early on `120127b`, because that code keeps
+no original for a missing roster.
+
+Thirty safeguards of the third correction were removed one at a time in copies. A case
+failed every time. The first round had four survivors. Three were gaps and got tests, the
+fourth was a guard that existed twice and is now in one place.
 
 A save written by the 0.9.1 code (`9bd8e7c`) in its own user directory was opened there by
 this version through the release router: Continue worked in three starts, with the same
@@ -318,6 +480,7 @@ history, health, gold, relics and 193 shards.
 | `persistence/test_integrity.gd` | pass | pass | 42 → 0 |
 | `persistence/test_recovery.gd` | new | pass | – → 0 |
 | `persistence/test_permanence.gd` | – | new, pass | – → 0 |
+| `persistence/test_transactions.gd` | – | new, pass | – → 0 |
 | `persistence/test_save.gd` | pass | pass | 0 → 0 |
 | `progression/test_progression.gd` | pass | pass | 0 → 0 |
 | `release/test_departure.gd` | pass | pass | 0 → 0 |
@@ -342,7 +505,8 @@ history, health, gold, relics and 193 shards.
 
 `test_recovery.gd` prints one expected warning, "Could not restore checkpoint. Save
 retained.", from the case where Continue has to fail. `test_permanence.gd` prints "Write
-failed. Reload before retrying." for the settlements it blocks.
+failed. Reload before retrying." for the settlements it blocks. `test_transactions.gd`
+prints the warnings of the storage errors it causes.
 
 ## Leaked resources
 
@@ -360,6 +524,8 @@ and `items/test_affixes.gd`. They are unrelated and were left alone.
 
 Simulated on Linux, headless:
 
+- Every write of an ending: failed, unverified, or stopped at eight lengths.
+- A victory on a full disk (2 MiB tmpfs, by hand), then freed and paused.
 - Stops at every write of a recovery and of a settlement, see B2.
 - Stops at 17 points of a commit, twice each: truncated and complete journal, before and
   after the backup, before and after rename. The balance is paid exactly once.
@@ -382,8 +548,11 @@ Simulated on Linux, headless:
   cannot be excluded.
 - If the newest copy is unusable, its progress is not merged into the older one. It is
   kept in `save.refused.*`. That includes the payout of a run that ended there.
-- The player is not told when an older copy has taken over. It is only a warning
-  signal.
+- While the result of a run is waiting, the balance on screen includes it. If the game is
+  closed then, the last room has to be played again.
+- `UNKNOWN` is settled by a reload. Until then the player can only restart.
+- If the first save of a damaged profile is the only copy, lost characters and statistics
+  cannot be restored. The original is in `save.account.*`.
 - A file with a damaged checksum is not kept when an older copy takes over.
 - A script error in a callback of the host after the world is mounted is not detected
   during Continue. A host that failed may be half changed and must be discarded.
