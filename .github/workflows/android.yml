@@ -9,6 +9,8 @@ jobs:
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # Holds the signing secrets. See docs/ANDROID_SIGNING_092.md.
+    environment: android-signing
     steps:
       - uses: actions/checkout@v4
       - name: Import licensed monster artwork
@@ -49,16 +51,10 @@ jobs:
           export ANDROID_HOME="$SDK_ROOT"
           export ANDROID_SDK_ROOT="$SDK_ROOT"
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-          mkdir -p "$HOME/.android" "$HOME/.config/godot"
+          mkdir -p "$HOME/.config/godot"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/.android/debug.keystore" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
-          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
-          if [ ! -f "$HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          fi
-          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s/.android/debug.keystore"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' "$ANDROID_HOME" "$JAVA_HOME" "$HOME" > "$HOME/.config/godot/editor_settings-4.5.tres"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > "$HOME/.config/godot/editor_settings-4.5.tres"
       - name: Import and smoke test
         run: |
           set -o pipefail
@@ -107,21 +103,28 @@ jobs:
             XDG_DATA_HOME="$(mktemp -d)" timeout 120 godot --headless --path . -s "$suite" 2>&1 | tee /tmp/world-expansion.log
             if grep -E 'SCRIPT ERROR|Parse Error' /tmp/world-expansion.log; then exit 1; fi
           done
-      - name: Export APK
+      - name: Export unsigned APK
         run: |
           mkdir -p build
           test -s "$HOME/.local/share/godot/export_templates/4.5.1.stable/android_debug.apk"
-          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
           test -x "$JAVA_HOME/bin/java"
-          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey
           # Godot loads missing export options from the platform defaults, but an explicit template and format avoid ambiguous presets.
-          sed -i '/^\[preset.0.options\]/a custom_template/debug=""\ngradle_build/export_format=0\nkeystore/debug=""\nkeystore/debug_user=""\nkeystore/debug_password=""' export_presets.cfg
-          godot --headless --verbose --path . --export-debug Android build/Ashbound.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs build/Ashbound.apk
+          sed -i '/^\[preset.0.options\]/a custom_template/debug=""\ngradle_build/export_format=0' export_presets.cfg
+          # Godot prints keystore passwords in verbose logs, so it never receives the key. It still aligns the APK.
+          sed -i 's/^package\/signed=true$/package\/signed=false/' export_presets.cfg
+          grep -Fx 'package/signed=false' export_presets.cfg
+          godot --headless --verbose --path . --export-debug Android "$RUNNER_TEMP/Ashbound-unsigned.apk"
           version=$(sed -n 's/^config\/version="\(.*\)"$/\1/p' project.godot)
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging build/Ashbound.apk > /tmp/manifest.txt
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$RUNNER_TEMP/Ashbound-unsigned.apk" > /tmp/manifest.txt
           grep -F "versionName='$version'" /tmp/manifest.txt
-          test -s build/Ashbound.apk
+      - name: Test signing gates with throwaway keys
+        run: tools/android/test_signing.sh "$RUNNER_TEMP/Ashbound-unsigned.apk"
+      - name: Sign and verify APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: tools/android/sign_apk.sh "$RUNNER_TEMP/Ashbound-unsigned.apk" build/Ashbound.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Ashbound-Android
