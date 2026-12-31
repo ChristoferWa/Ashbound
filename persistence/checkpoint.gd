@@ -130,14 +130,18 @@ static func host_weapon_index(item) -> int:
 	return -1
 
 
-static func apply(host, data: Dictionary, prepared: Dictionary) -> void:
-	if host.get("ability"):
-		host.ability = Ability.new()
-		host.ability.restore(data.get("ability", {"character":"vanguard", "id":"shield_bash", "cooldown":0, "buff":0}))
+# False if the host did not mount the world, then nothing else has changed.
+# Errors inside the callbacks of the host are not visible here.
+static func apply(host, data: Dictionary, prepared: Dictionary) -> bool:
 	# Mount the validated graph, including exploration receipts.
 	var world: World = prepared.world
 	world.exploration = data.get("exploration", {}).duplicate()
 	host.start_world(world)
+	if host.campaign != world:
+		return false
+	if host.get("ability"):
+		host.ability = Ability.new()
+		host.ability.restore(data.get("ability", {"character":"vanguard", "id":"shield_bash", "cooldown":0, "buff":0}))
 	host.field.run = prepared.economy
 	host.gear = prepared.pack
 	host.gear.changed.connect(host._equipped)
@@ -155,3 +159,4 @@ static func apply(host, data: Dictionary, prepared: Dictionary) -> void:
 			host.enemies[i].restored = true
 			host.dead[i] = true
 		world.resolve(world.current)
+	return true

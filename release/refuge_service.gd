@@ -18,6 +18,9 @@ func flags() -> Dictionary:
 	var result := {}
 	for id in Account.UPGRADES:
 		result[id] = account.owns(id)
+	var retired := account.inactive()
+	if not retired.is_empty():
+		result.retired = retired
 	result.discoveries = saves.profile.get("arsenal_discoveries",[])
 	return result
 
@@ -61,6 +64,9 @@ func perform(_npc: String,id: String) -> String:
 		return "Run abandoned" if saves.clear_checkpoint() else "Could not save"
 	if saves.has_checkpoint():
 		return "Finish or abandon the current run first."
+	# Never spend anything that could not be saved.
+	if not saves.finish_quarantine():
+		return "Free up storage first. Nothing was changed."
 	if id.begins_with("character/"):
 		if not saves.select_character(id.trim_prefix("character/")):
 			return "Character unavailable or save failed."

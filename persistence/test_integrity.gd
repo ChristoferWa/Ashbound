@@ -1,9 +1,13 @@
 extends SceneTree
 
 # Save integrity: legacy fixtures, run quarantine, changed catalogs and
-# all-or-nothing restores. Fixtures are files written by the real 0.8.0 and
-# 0.9.0 releases, see fixtures/make_fixture.gd.
+# all-or-nothing restores. Fixtures are files written by the real 0.8.0, 0.9.0
+# and 0.9.1 releases, see fixtures/make_fixture.gd.
 
+# First on purpose. When checkpoint.gd is loaded before this scene, Godot 4.5.1
+# cannot release the scripts that refer to each other and reports 42 resources
+# at exit, even if nothing is ever instantiated. The release loads this first.
+const Main = preload("res://main.tscn")
 const Service = preload("save_service.gd")
 const Store = preload("store.gd")
 const Checkpoint = preload("checkpoint.gd")
@@ -12,7 +16,7 @@ const Account = preload("res://progression/service.gd")
 const Relics = preload("res://relics/service.gd")
 const World = preload("res://world/run.gd")
 const FIXTURES := "res://persistence/fixtures/"
-const RELEASES := {"0.8.0": 189, "0.9.0": 193}
+const RELEASES := {"0.8.0": 189, "0.9.0": 193, "0.9.1": 193}
 const OWNED := ["healing_flask_1", "weapon_discovery", "relic_slot_1", "relic_slot_2"]
 # SHA-256 of every room ID, biome, encounter and edge. The generator 1 values
 # were computed by the 0.8.0 release, generator 2 by 0.9.0. If one changes,
@@ -122,7 +126,7 @@ func _sync(service: Service) -> void:
 
 
 func _host() -> Node:
-	var host = load("res://main.tscn").instantiate()
+	var host = Main.instantiate()
 	root.add_child(host)
 	host.set_physics_process(false)
 	host.start_run(4242)

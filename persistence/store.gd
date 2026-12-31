@@ -6,9 +6,15 @@ var root: String
 var generation := 0
 var writable := false
 var message := ""
-# Originals that must be on disk before the next commit may replace the save.
+# Intact copies newer than the loaded one that could not be used, as stored.
+var newer := []
+# File name to [body, generation]. Originals that must be on disk before the
+# next commit may replace the save.
 var _staged := {}
 var _original := PackedByteArray()
+var _source := ""
+var _backup_stale := false
+var _newest := 0
 
 
 func _init(directory: String) -> void:
@@ -42,12 +48,18 @@ func _read(path: String) -> Dictionary:
 	return data
 
 
-# Never modifies what a copy says. Validation may migrate the returned data,
-# but repairs always write back the original bytes.
-func load_best(version: int, validate: Callable) -> Dictionary:
+# Chooses the newest copy that validate accepts. Only reads: the caller decides
+# whether the winner is really usable and then calls recover(). An empty result
+# with an empty message means that there is no save yet. Validation may migrate
+# the returned data, but repairs always write back the original bytes.
+func find_best(version: int, validate: Callable) -> Dictionary:
 	writable = false
 	message = ""
 	generation = 0
+	newer.clear()
+	_newest = 0
+	_source = ""
+	_backup_stale = false
 	_staged.clear()
 	_original = PackedByteArray()
 	if not root.begins_with("user://") or DirAccess.make_dir_recursive_absolute(root) != OK:
@@ -55,9 +67,8 @@ func load_best(version: int, validate: Callable) -> Dictionary:
 		return {}
 	var found := false
 	var best := {}
-	var source := ""
 	var backup_generation := 0
-	var refused := PackedStringArray()
+	var refused := []
 	for name in ["save", "save.pending", "save.bak"]:
 		var path := root.path_join(name)
 		if not FileAccess.file_exists(path):
@@ -69,41 +80,51 @@ func load_best(version: int, validate: Callable) -> Dictionary:
 		if candidate.get("version") is int and candidate.version > version:
 			message = "Newer save format. Update Ashbound before continuing."
 			return {}
+		_newest = maxi(_newest, candidate.generation)
 		if not validate.call(candidate):
-			refused.append(path)
+			refused.append(_body(path))
 			continue
 		if name == "save.bak":
 			backup_generation = candidate.generation
 		if candidate.generation > generation:
 			best = candidate
 			generation = candidate.generation
-			source = name
+			_source = name
 			_original = _body(path)
 	if found and best.is_empty():
 		message = "No valid save copy. Files preserved. Saving disabled."
 		return {}
-	# An intact copy newer than the winner holds progress we cannot read. Keep
-	# it before recovery reuses its path.
-	for path in refused:
-		var body := _body(path)
-		var record := _read(path)
+	# An intact copy at least as new as the winner holds progress we cannot use.
+	# Keep it before recovery reuses its path.
+	for body in refused:
+		var record: Dictionary = bytes_to_var(body)
+		if record.generation >= generation:
+			_stage("save.refused", body, record.generation)
 		if record.generation > generation:
-			_stage("save.refused", body, record)
+			newer.append(record)
+	_backup_stale = found and backup_generation != generation
+	return best
+
+
+# Repairs the files around the copy that find_best returned and allows commits.
+# Call it only after everything that copy contains has been accepted.
+func recover() -> bool:
+	if not message.is_empty():
+		return false
 	if not _flush_staged():
 		message = "Recovery needs free storage. Files preserved."
-		return {}
-	if found and source != "save":
-		message = "Recovered from " + source + "."
+		return false
+	if _source not in ["", "save"]:
+		message = "Recovered from " + _source + "."
 		# Protect the only valid pending copy before reusing its path.
-		if source == "save.pending" and not _promote():
+		if _source == "save.pending" and not _promote():
 			message = "Recovery needs free storage. Files preserved."
-			return {}
-	if found and backup_generation != generation:
-		if not _write("save.bak", _original, generation):
-			message = "Could not repair backup. Check free space."
-			return {}
+			return false
+	if _backup_stale and not _write("save.bak", _original, generation):
+		message = "Could not repair backup. Check free space."
+		return false
 	writable = true
-	return best
+	return true
 
 
 func _promote() -> bool:
@@ -128,21 +149,29 @@ func original() -> Dictionary:
 	return {} if _original.is_empty() else bytes_to_var(_original)
 
 
-# Hold back every later commit until this record is safely stored. The name
-# identifies the save it came from, so repeating the same load adds no file.
-func preserve(prefix: String, data: Dictionary) -> void:
-	data = data.duplicate(true)
-	data.generation = generation
-	_stage(prefix, _original, data)
+# Hold back every later commit until this is safely stored. The name identifies
+# the save it came from, so repeating the same load adds no file. Without a
+# record the original save itself is kept, byte for byte.
+func preserve(prefix: String, record := {}) -> void:
+	if record.is_empty():
+		_stage(prefix, _original, generation)
+		return
+	record = record.duplicate(true)
+	record.generation = generation
+	_staged[_kept_name(prefix, _original, generation)] = [var_to_bytes(record), generation]
 
 
-func _stage(prefix: String, body: PackedByteArray, data: Dictionary) -> void:
-	_staged["%s.g%d.%s" % [prefix, data.generation, _digest(body).hex_encode().left(8)]] = data
+func _stage(prefix: String, body: PackedByteArray, number: int) -> void:
+	_staged[_kept_name(prefix, body, number)] = [body, number]
+
+
+static func _kept_name(prefix: String, body: PackedByteArray, number: int) -> String:
+	return "%s.g%d.%s" % [prefix, number, _digest(body).hex_encode().left(8)]
 
 
 func _flush_staged() -> bool:
 	for name in _staged.keys():
-		if _read(root.path_join(name)).is_empty() and not _write(name, var_to_bytes(_staged[name]), _staged[name].generation):
+		if _read(root.path_join(name)).is_empty() and not _write(name, _staged[name][0], _staged[name][1]):
 			return false
 		_staged.erase(name)
 	return true
@@ -154,18 +183,20 @@ func commit(data: Dictionary) -> bool:
 	if not _flush_staged():
 		message = "Could not keep a copy of the earlier save. Check free space."
 		return false
-	data.generation = generation + 1
+	# Number past every intact copy, also refused ones, so this one always wins.
+	var next := maxi(generation, _newest) + 1
+	data.generation = next
 	var body := var_to_bytes(data)
 	if body.is_empty() or body.size() + 32 > LIMIT:
 		message = "Save is too large."
 		return false
-	if not _write("save.pending", body, generation + 1):
+	if not _write("save.pending", body, next):
 		message = "Write failed. Reload before retrying."
 		writable = false
 		return false
 	# Mirror the same transaction so backup recovery cannot resurrect a settled run.
-	var mirrored := _write("save.bak", body, generation + 1)
-	generation += 1
+	var mirrored := _write("save.bak", body, next)
+	generation = next
 	if not _promote():
 		message = "Saved to pending file. Reload before writing again."
 		writable = false

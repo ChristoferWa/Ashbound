@@ -6,6 +6,7 @@ const Catalog = preload("res://progression/catalog.gd")
 const Migrations = preload("res://persistence/migrations.gd")
 const UPGRADES = Catalog.UPGRADES
 const MAX_SHARDS := 2147483647
+const MAX_ADJUSTMENT := 1 << 53
 const PROFILE := "@profile"
 
 # Replaceable so tests can model future catalogs.
@@ -23,6 +24,10 @@ func balance() -> int:
 
 func owns(id: String) -> bool:
 	return catalog.has(id) and _owned.has(id)
+
+# Bought at any time, whether or not this build still offers it.
+func purchased(id: String) -> bool:
+	return _owned.has(id)
 
 # Purchases kept for the player although this build no longer offers them.
 func inactive() -> Array:
@@ -112,10 +117,33 @@ func spend_relic(id: String, cost: int) -> bool:
 func serialize_profile() -> Dictionary:
 	return export_state()
 
+# The only two forms of a profile saved before the account had a ledger.
+# Anything else without a version is damaged, not old.
+static func _no_ledger(data: Dictionary) -> bool:
+	return data.is_empty() or (data.size() == 1 and data.get("unlocks") is Array and data.unlocks.is_empty())
+
+func can_restore_profile(data: Dictionary) -> bool:
+	return _no_ledger(data) or not _parse(data).is_empty()
+
 func restore_profile(data: Dictionary) -> bool:
-	if not data.has("version"):
-		return data.get("unlocks", []).is_empty()
-	return import_state(data)
+	return _no_ledger(data) or import_state(data)
+
+# The save also stores the balance outside this payload. Shards that only exist
+# there become part of the ledger, as an adjustment, so the next export cannot
+# drop them. The higher balance wins. Damaged payloads come back unchanged.
+func with_saved_balance(data: Dictionary, shards: int) -> Dictionary:
+	if _no_ledger(data):
+		if shards == 0:
+			return data
+		return {"version": 2, "balance": shards, "owned": [], "prices": {}, "adjustment": shards, "claims": {}}
+	if _whole(data.get("version")) and data.version == 1:
+		data = Migrations.progression_1_to_2(data)
+	if shards > MAX_SHARDS or not _whole(data.get("balance")) or shards <= data.balance or not _adjustment_valid(data.get("adjustment", 0)):
+		return data
+	data = data.duplicate(true)
+	data.adjustment = int(data.get("adjustment", 0)) + shards - int(data.balance)
+	data.balance = shards
+	return data
 
 func export_state() -> Dictionary:
 	return {"version": 2, "balance": _balance, "owned": _owned.keys(), "prices": _owned.duplicate(),
@@ -124,20 +152,37 @@ func export_state() -> Dictionary:
 func _whole(value: Variant) -> bool:
 	return (value is int or value is float) and value >= 0 and value <= MAX_SHARDS and int(value) == value
 
+# Whole, and small enough to be exact in JSON and safe to add up.
+func _adjustment_valid(value: Variant) -> bool:
+	return (value is int or value is float) and value >= -MAX_ADJUSTMENT and value <= MAX_ADJUSTMENT and int(value) == value
+
 func import_state(data: Dictionary) -> bool:
-	# Validate a detached candidate before replacing any live account data.
+	var next := _parse(data)
+	if next.is_empty():
+		return false
+	_relic_spending = next.spending
+	_adjustment = next.adjustment
+	_claims = next.claims
+	_owned = next.owned
+	_balance = next.balance
+	changed.emit()
+	return true
+
+# Everything import_state would install, or nothing if any part is unusable.
+# Changes no account data, so loading can compare several saves first.
+func _parse(data: Dictionary) -> Dictionary:
 	if _whole(data.get("version")) and data.version == 1:
 		data = Migrations.progression_1_to_2(data)
 	if not _whole(data.get("version")) or data.version != 2 or not _whole(data.get("balance")):
-		return false
+		return {}
 	if not data.get("owned") is Array or not data.get("claims") is Dictionary:
-		return false
+		return {}
 	var prices = data.get("prices")
 	var adjustment = data.get("adjustment", 0)
 	if not prices is Dictionary or prices.size() != data.owned.size():
-		return false
-	if not (adjustment is int or adjustment is float) or not is_finite(adjustment) or int(adjustment) != adjustment:
-		return false
+		return {}
+	if not _adjustment_valid(adjustment):
+		return {}
 	# Judge purchases by what was paid, never by today's catalog. Prices,
 	# prerequisites and IDs may all have changed since.
 	var owned := {}
@@ -145,43 +190,38 @@ func import_state(data: Dictionary) -> bool:
 	var total := int(adjustment)
 	for id in data.owned:
 		if not _valid_id(id) or owned.has(id) or not _whole(prices.get(id)):
-			return false
+			return {}
 		owned[id] = int(prices[id])
 		total -= owned[id]
 	for scope in data.claims:
 		var events = data.claims[scope]
 		if not _valid_id(scope) or not events is Dictionary or events.is_empty():
-			return false
+			return {}
 		claims[scope] = {}
 		for event in events:
 			var amount = events[event]
 			if not _valid_id(event) or not _whole(amount) or amount == 0:
-				return false
+				return {}
 			claims[scope][event] = int(amount)
 			total += int(amount)
 	var spending = data.get("relic_spending", {})
 	if not spending is Dictionary:
-		return false
+		return {}
 	for id in spending:
 		if not _valid_id(id) or not _whole(spending[id]) or spending[id] <= 0:
-			return false
+			return {}
 		total -= int(spending[id])
 	if total != data.balance or not owned.has_all(_owned.keys()):
-		return false
+		return {}
 	# An older run checkpoint must never erase a live receipt or purchase.
 	for scope in _claims:
 		for event in _claims[scope]:
 			if claims.get(scope, {}).get(event) != _claims[scope][event]:
-				return false
+				return {}
 	for id in _owned:
 		if owned[id] != _owned[id]:
-			return false
-	_relic_spending = {}
+			return {}
+	var paid := {}
 	for id in spending:
-		_relic_spending[id] = int(spending[id])
-	_adjustment = int(adjustment)
-	_claims = claims
-	_owned = owned
-	_balance = total
-	changed.emit()
-	return true
+		paid[id] = int(spending[id])
+	return {"spending": paid, "adjustment": int(adjustment), "claims": claims, "owned": owned, "balance": total}

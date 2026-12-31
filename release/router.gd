@@ -9,6 +9,7 @@ var relics := Relics.new()
 var saves: Save
 var current: Node
 var adapter: Adapter
+var _dialog: AcceptDialog
 
 func _ready() -> void:
 	saves = Save.new()
@@ -21,10 +22,15 @@ func _ready() -> void:
 	show_refuge()
 	if not saves.quarantine_notice.is_empty():
 		_announce(saves.quarantine_notice)
+	saves.quarantine_finished.connect(_announce)
 
 func _announce(message: String) -> void:
+	# A later result replaces the message it answers.
+	if is_instance_valid(_dialog):
+		_dialog.free()
 	var dialog := AcceptDialog.new()
-	dialog.title = "Saved run set aside"
+	_dialog = dialog
+	dialog.title = "Storage needed" if saves.quarantine_pending else "Saved run set aside"
 	dialog.dialog_text = message
 	dialog.dialog_autowrap = true
 	dialog.get_ok_button().custom_minimum_size = Vector2(120, 44)
@@ -56,6 +62,9 @@ func _request_new() -> void:
 		return
 	if saves.has_checkpoint():
 		current.show_panel("Continue your saved run first.")
+		return
+	if not saves.finish_quarantine():
+		current.show_panel("Free up storage first. Nothing was changed.")
 		return
 	_open_campaign.call_deferred(false)
 

@@ -30,7 +30,8 @@ static func upgrade(data: Dictionary) -> bool:
 static func _1_to_2(data: Dictionary) -> void:
 	var p: Dictionary = data.profile
 	if p.has("shards"):
-		p.ash_shards = p.shards
+		# Never let a stale copy of the balance lower the other one.
+		p.ash_shards = maxi(p.shards, p.ash_shards) if p.shards is int and p.get("ash_shards") is int else p.shards
 		p.erase("shards")
 	if not data.has("run"):
 		data.run = {}

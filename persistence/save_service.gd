@@ -8,6 +8,8 @@ const Ledger = preload("res://statistics/ledger.gd")
 const Migrations = preload("migrations.gd")
 const VERSION := Migrations.LATEST
 signal warning(message: String)
+# The run is stored separately and the save was written without it.
+signal quarantine_finished(message: String)
 
 var store: Store
 var profile := {}
@@ -18,6 +20,11 @@ var relics
 var _ready_to_save := false
 # Shown to the player until the next load. Empty when the run loaded normally.
 var quarantine_notice := ""
+# The run is unusable but could not be set aside yet. Nothing can be saved.
+var quarantine_pending := false
+var _quarantine_reason := ""
+# What the last load found odd but could handle. For logs and tests.
+var diagnostics := PackedStringArray()
 
 
 func _init(directory := "user://ashbound") -> void:
@@ -102,53 +109,120 @@ static func _valid(data: Dictionary) -> bool:
 		and _valid_run(data.get("run"), data.profile)
 
 
-# Tolerant: the permanent profile alone decides whether a file can be opened.
-static func _openable(data: Dictionary) -> bool:
-	return Migrations.upgrade(data) and _valid_profile(data.profile)
+# Tolerant about the run, strict about the permanent profile: a file is only
+# usable if the services would accept their part. Changes no live state.
+func _openable(data: Dictionary) -> bool:
+	return Migrations.upgrade(data) and _valid_profile(data.profile) and _services_accept(data.profile)
+
+
+# Asks the services themselves, so there is no second set of rules to maintain.
+func _services_accept(p: Dictionary) -> bool:
+	if progression and progression.has_method("can_restore_profile") and not progression.can_restore_profile(_account_state(p)):
+		return false
+	return not relics or not relics.has_method("can_restore_profile") or relics.can_restore_profile(p.relics)
+
+
+# Lets our own account adopt shards its ledger does not know about. Payloads of
+# other providers stay untouched.
+func _account_state(p: Dictionary) -> Dictionary:
+	var state: Dictionary = p.progression.duplicate(true)
+	return progression.with_saved_balance(state, p.ash_shards) if progression.has_method("with_saved_balance") else state
 
 
 func load_profile() -> bool:
 	_ready_to_save = false
 	quarantine_notice = ""
-	var data := store.load_best(VERSION, _openable)
+	diagnostics.clear()
+	var data := store.find_best(VERSION, _openable)
 	if not store.message.is_empty():
 		warning.emit(store.message)
-	if not store.writable:
 		return false
-	var original := store.original()
-	if not original.is_empty() and original.version < VERSION:
-		store.preserve("save.v%d" % original.version, original)
-	profile = data.get("profile", defaults())
-	checkpoint = {}
-	run_stats = Ledger.fresh()
-	if progression and not progression.restore_profile(_opening_account(profile)):
-		warning.emit("Progression data could not be restored.")
-		return false
-	if relics and not relics.restore_profile(profile.relics.duplicate(true)):
+	# No file has changed yet. A provider without can_restore_profile may still
+	# refuse here, and then every copy stays as it is.
+	var loaded: Dictionary = data.get("profile", defaults())
+	if relics and not relics.restore_profile(loaded.relics.duplicate(true)):
 		warning.emit("Relic data could not be restored.")
 		return false
+	if progression and not progression.restore_profile(_account_state(loaded)):
+		warning.emit("Progression data could not be restored.")
+		return false
+	var recovered := store.recover()
+	if not store.message.is_empty():
+		warning.emit(store.message)
+	if not recovered:
+		return false
+	var original := store.original()
+	if not original.is_empty():
+		_check_balances(original, loaded)
+	profile = loaded
+	checkpoint = {}
+	run_stats = Ledger.fresh()
+	quarantine_pending = false
 	_ready_to_save = true
 	var run = data.get("run")
 	if run == null:
 		run = {}
-	if not _valid_run(run, profile):
-		_quarantine(original, run_problem)
-	elif not run.is_empty() and relics and relics.has_method("can_restore_run") and not relics.can_restore_run(run.relics):
-		_quarantine(original, "relic state")
-	else:
+	var problem := _run_blocker(run)
+	if problem.is_empty():
 		checkpoint = run
 		run_stats = checkpoint.get("stats", Ledger.fresh()).duplicate(true)
+	else:
+		_quarantine(original, problem)
 	return true
 
 
-# Shards saved without a ledger would vanish at the first synchronized commit.
-# Give them an opening entry. Payloads from other services stay untouched.
-func _opening_account(p: Dictionary) -> Dictionary:
-	var state: Dictionary = p.progression.duplicate(true)
-	if p.ash_shards > 0 and progression.has_method("import_state") and state == {"unlocks": []}:
-		return {"version": 2, "balance": p.ash_shards, "owned": [], "prices": {},
-			"adjustment": p.ash_shards, "claims": {}}
-	return state
+# Why this run can never be continued with the loaded profile, or nothing.
+# Missing slots that were bought but are not synchronized yet do not count.
+func _run_blocker(run) -> String:
+	if not _valid_run(run, profile):
+		return run_problem
+	if run.is_empty():
+		return ""
+	if _ended_later(run.run_id):
+		return "already settled"
+	if not relics:
+		return ""
+	if relics.has_method("can_restore_run") and not relics.can_restore_run(run.relics):
+		return "relic state"
+	if relics.has_method("run_fits") and progression and progression.has_method("purchased") and not relics.run_fits(run.relics, progression.purchased):
+		return "relic slots"
+	return ""
+
+
+# Falling back to an older copy must not bring back a run that has ended since.
+# A newer copy proves that even if its profile is unusable.
+func _ended_later(id: String) -> bool:
+	for record in store.newer:
+		var p = record.get("profile")
+		if p is Dictionary and p.get("settled") is Dictionary and p.settled.has(id):
+			return true
+		var run = record.get("run")
+		if run is Dictionary and (run.is_empty() or (run.get("run_id") is String and run.run_id != id)):
+			return true
+	return false
+
+
+# Keeps the original before its format or balance changes, and notes what the
+# ledger cannot explain. Never decides anything: the account already has.
+func _check_balances(original: Dictionary, loaded: Dictionary) -> void:
+	var migrated: bool = original.version < VERSION
+	if migrated:
+		store.preserve("save.v%d" % original.version)
+	if not progression or not progression.has_method("with_saved_balance"):
+		return
+	var inside = loaded.progression.get("balance")
+	if inside != null and inside != loaded.ash_shards:
+		_note("Saved balances differ: %d in the ledger, %d in the profile. Kept %d." % [inside, loaded.ash_shards, progression.balance()])
+		if not migrated:
+			store.preserve("save.balance")
+	var difference: int = progression.export_state().adjustment
+	if migrated and difference != 0:
+		_note("The purchase history does not explain %d of the shards. The balance was kept." % difference)
+
+
+func _note(text: String) -> void:
+	diagnostics.append(text)
+	print("Save check: ", text)
 
 
 # The untouched run is written to its own file before the save drops it. If
@@ -156,9 +230,21 @@ func _opening_account(p: Dictionary) -> Dictionary:
 func _quarantine(original: Dictionary, problem: String) -> void:
 	store.preserve("run-quarantine", {"version": original.version, "reason": problem,
 		"time": int(Time.get_unix_time_from_system()), "run": original.get("run")})
-	quarantine_notice = "Your saved run could not be continued (%s). It was set aside, and your permanent progress is safe." % problem
+	quarantine_pending = true
+	_quarantine_reason = problem
+	if save_profile():
+		return
+	quarantine_notice = "Your saved run could not be continued (%s), and there is no room to store it separately. Your original save is unchanged. Free up storage: until then nothing new can be saved." % problem
 	warning.emit(quarantine_notice)
-	save_profile()
+
+
+# Retry after a storage problem. True when no quarantine is waiting. Call it
+# before the player spends anything, outside a run.
+func finish_quarantine() -> bool:
+	if not quarantine_pending:
+		return true
+	var saved := save_profile() if store.writable else load_profile()
+	return saved and not quarantine_pending
 
 
 func _commit(p: Dictionary, run: Dictionary, sync_services := true) -> bool:
@@ -174,6 +260,10 @@ func _commit(p: Dictionary, run: Dictionary, sync_services := true) -> bool:
 	if not _valid(data):
 		warning.emit("Invalid snapshot. Previous save retained." + (" (" + Checkpoint.validation_error + ")" if not Checkpoint.validation_error.is_empty() else ""))
 		return false
+	# Never replace a good save with one the next start would refuse.
+	if sync_services and not _services_accept(data.profile):
+		warning.emit("Invalid account data. Previous save retained.")
+		return false
 	Characters.record_unlocks(data.profile)
 	var saved := store.commit(data)
 	if not store.message.is_empty():
@@ -181,6 +271,11 @@ func _commit(p: Dictionary, run: Dictionary, sync_services := true) -> bool:
 	if saved:
 		profile = data.profile
 		checkpoint = data.run
+		if quarantine_pending:
+			quarantine_pending = false
+			quarantine_notice = "Your saved run could not be continued (%s). It was set aside, and your permanent progress is safe." % _quarantine_reason
+			warning.emit(quarantine_notice)
+			quarantine_finished.emit(quarantine_notice)
 	return saved
 
 
@@ -280,11 +375,17 @@ func restore_checkpoint(host, data: Dictionary) -> bool:
 	var prepared := Checkpoint.prepare(data)
 	if prepared.is_empty():
 		return false
-	# restore_run changes nothing when it refuses, and apply cannot fail on a
-	# prepared checkpoint. So either everything below happens or none of it.
+	# restore_run changes nothing when it refuses. If the host does not mount
+	# the prepared world, the relics go back as well.
+	var relics_before: Dictionary = relics.serialize_run() if relics else {}
 	if relics and not relics.restore_run(data.relics.duplicate(true)):
 		return false
-	Checkpoint.apply(host, data, prepared)
+	if not Checkpoint.apply(host, data, prepared):
+		if relics and not relics_before.is_empty():
+			relics.restore_run(relics_before)
+		elif relics and relics.has_method("end_run"):
+			relics.end_run()
+		return false
 	run_stats = data.stats.duplicate(true)
 	return true
 
