@@ -1,5 +1,6 @@
 extends Node
 
+const CharacterVisual = preload("res://visuals/characters/controller.gd")
 const Account = preload("res://progression/service.gd")
 const Relics = preload("res://relics/service.gd")
 const Save = preload("res://persistence/save_service.gd")
@@ -172,9 +173,22 @@ func _selected_character() -> String:
 	return roster.selected_id()
 
 func _replace_visual(game: Node, id: String) -> void:
-	var old = game.get_node("PlayerVisual")
+	# Install before @onready caches PlayerVisual. The packed rig owns its
+	# entire visual subtree. replace_by would transplant its drawing nodes.
+	var old = game.get_node_or_null("PlayerVisual")
+	if old is CharacterVisual:
+		if old.is_node_ready():
+			old.select_character(id)
+		else:
+			old.character_id = id
+		return
+	if not old or game.is_inside_tree() or old.get_script() != preload("res://visuals/player_visual.gd"):
+		push_error("Expected the packed legacy rig before scene entry")
+		return
+	var index: int = old.get_index()
 	var view = load("res://visuals/characters/controller.tscn").instantiate()
 	view.name = "PlayerVisual"
 	view.character_id = id
-	old.replace_by(view)
 	old.free()
+	game.add_child(view)
+	game.move_child(view, index)
