@@ -1,0 +1,24 @@
+name: Attach verified 0.9.2a APK to draft
+on:
+  push:
+    branches: [release/attach-092a]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53202039658
+          name: Ashbound-Android
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ChristoferWa/Ashbound
+        run: |
+          echo '27be2625a66dde2bf0c7da082b1f04a06f45bdc848152a0bcee753eb6354fe98  Ashbound.apk' | sha256sum -c
+          test "$(gh api repos/$GH_REPO/releases/506932987 --jq '[.tag_name,.draft,.target_commitish]|@tsv')" = $'v0.9.2a\ttrue\tb85a2dbb30b3f291eb53c55a273fce69cd2c2d62'
+          mv Ashbound.apk Ashbound-0.9.2a.apk
+          gh release upload v0.9.2a Ashbound-0.9.2a.apk
