@@ -92,8 +92,11 @@ jobs:
           # Godot prints keystore passwords in verbose logs, so it never receives the key. It still aligns the APK.
           sed -i 's/^package\/signed=true$/package\/signed=false/' export_presets.cfg
           grep -Fx 'package/signed=false' export_presets.cfg
-          godot --headless --verbose --path . --export-debug Android "$RUNNER_TEMP/Ashbound-unsigned.apk"
+          # Godot 4.5.1 rejects suffixes when inheriting the project version.
           version=$(sed -n 's/^config\/version="\(.*\)"$/\1/p' project.godot)
+          [[ "$version" =~ ^[0-9][0-9A-Za-z.-]*$ ]]
+          sed -i "s|^version/name=.*|version/name=\"$version\"|" export_presets.cfg
+          godot --headless --verbose --path . --export-debug Android "$RUNNER_TEMP/Ashbound-unsigned.apk"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$RUNNER_TEMP/Ashbound-unsigned.apk" > /tmp/manifest.txt
           grep -F "versionName='$version'" /tmp/manifest.txt
           code=$(sed -n 's/^version\/code=//p' export_presets.cfg)
