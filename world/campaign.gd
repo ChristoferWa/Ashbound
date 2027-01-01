@@ -142,6 +142,14 @@ func _travel(destination: int) -> void:
 		hp = field.run.transition_hp(hp,100)
 		load_room()
 
+# Land flying enemies' rewards on the first surface below their drawn feet.
+# Grounded hoppers retain the platform they jumped from.
+func reward_point(foe: Dictionary) -> Vector2:
+	var point := Vector2(foe.x, foe.get("floor_y", GROUND))
+	if foe.has("y"):
+		point.y = traversal.landing(foe.y, Vector2(foe.x, foe.y), platforms)
+	return point
+
 func _simulate(delta: float) -> void:
 	var active := freeze <= 0 and hp > 0 and not won
 	super._simulate(delta)
@@ -155,7 +163,7 @@ func _simulate(delta: float) -> void:
 			var foe: Dictionary = enemies[i]
 			if foe.has("summoner"):
 				continue
-			var feet := Vector2(foe.x, foe.get("floor_y", foe.get("y", GROUND)))
+			var feet := reward_point(foe)
 			if Encounters.TABLE.has(foe.kind):
 				field.run.defeat(campaign.room().room_id,str(i),reward_depth(),feet,true)
 			else:

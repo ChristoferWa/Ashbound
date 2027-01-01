@@ -1,0 +1,4 @@
+# SHA-256 digest of the only certificate allowed to sign ASHBOUND APKs.
+# This is public information, never a secret. Replacing the value below is the
+# owner's approval of a signing identity. See docs/ANDROID_SIGNING_092.md.
+E5:8D:1C:28:6D:DD:8E:19:EB:A9:87:F4:C5:62:75:10:99:4D:82:4D:0C:8E:E6:27:5E:B2:70:EE:72:C8:8C:39

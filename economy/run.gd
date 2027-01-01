@@ -133,7 +133,7 @@ func markers(room: String) -> Array:
 	var result := []
 	for drop in _drops.values():
 		if drop.room == room:
-			result.append([drop.point, drop.kind])
+			result.append([drop.point, drop.kind, drop.get("item")])
 	return result
 
 func collect(room: String, hero: Vector2, id: int, manual := false) -> bool:

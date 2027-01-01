@@ -56,12 +56,15 @@ func _input(event: InputEvent) -> void:
 		guarding = false
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		fingers.clear()
-		key_guard = false
-		guarding = false
-		parry = 0
-		queued = false
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		cancel_combat_input()
+
+func cancel_combat_input() -> void:
+	fingers.clear()
+	key_guard = false
+	guarding = false
+	parry = 0
+	queued = false
 
 func _airborne() -> bool:
 	return velocity.y != 0 or jumps > 0

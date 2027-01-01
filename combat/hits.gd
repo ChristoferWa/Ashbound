@@ -15,7 +15,14 @@ static func resolve(game, reach: float, base_damage: int, slam: bool, height := 
 		var forward: float = dx * game.facing
 		if enemy.hp <= 0 or absf(dx) > reach or (not slam and forward < -behind):
 			continue
-		var feet_y: float = enemy.get("floor_y", enemy.get("y", game.GROUND))
+		var feet := EnemyKinds.feet(enemy, game.GROUND)
+		var feet_y := feet.y
+		# Species 4-12 hop in place above floor_y. They stay hittable from that
+		# floor as before, and now also at the height where they are drawn.
+		if not enemy.has("y"):
+			var base: float = enemy.get("floor_y", game.GROUND)
+			if absf(game.hero.y - base) < absf(game.hero.y - feet_y):
+				feet_y = base
 		if absf(game.hero.y - feet_y) > (35.0 if slam else height):
 			continue
 		var boss := EnemyKinds.is_boss(enemy.kind)
@@ -46,8 +53,8 @@ static func resolve(game, reach: float, base_damage: int, slam: bool, height := 
 			enemy.hurt *= .40
 			push *= .25
 		enemy.x = game.traversal.limit_x(Vector2(enemy.x, floor_y), enemy.x + push * (8 if boss else 16), 30)
-		game.burst(Vector2(enemy.x, floor_y - 30), Color("#f0c77e"))
+		game.burst(Vector2(enemy.x, feet.y - 30), Color("#f0c77e"))
 		game.shake = 5 if damage >= 30 else 3
 		game.freeze = .055 if damage >= 30 else .025
 		if enemy.hp <= 0 and not enemy.has("summoner"):
-			game.spawn_drop(enemy.x)
+			preload("res://items/drop_location.gd").spawn(game, enemy)

@@ -1,6 +1,7 @@
 extends PanelContainer
 
 const Item = preload("res://items/item.gd")
+const LegacyVisual = preload("res://visuals/player_visual.gd")
 const Accents = preload("res://ui/equipment_accents.gd")
 var game
 var mobile
@@ -40,11 +41,14 @@ func mount(host) -> void:
 	compare.visibility_changed.connect(_refresh_offer)
 	mobile.get_node("Gear").visibility_changed.connect(_sync_visibility)
 	get_viewport().size_changed.connect(_fit)
-	for path in ["PlayerVisual/Facing/WeaponVisual", "PlayerVisual/Facing/Carry"]:
-		var accent := Accents.new()
-		accent.game = game
-		accent.pose = game.get_node(path)
-		accent.pose.add_child(accent)
+	# Character rigs render both finishes themselves. Only the original
+	# player scene needs overlays on its attack and carry poses.
+	if game.player_visual is LegacyVisual:
+		for path in ["Facing/WeaponVisual", "Facing/Carry"]:
+			var accent := Accents.new()
+			accent.game = game
+			accent.pose = game.player_visual.get_node(path)
+			accent.pose.add_child(accent)
 	var panel := StyleBoxFlat.new()
 	panel.bg_color = Color("141222")
 	panel.border_color = Color("bb9159")

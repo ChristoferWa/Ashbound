@@ -1,5 +1,9 @@
 extends Node
 
+const CharacterVisual = preload("res://visuals/characters/controller.gd")
+const Campaign = preload("res://persistence/campaign.gd")
+const Training = preload("res://training/session.gd")
+const Refuge = preload("res://hub/refuge.gd")
 const Account = preload("res://progression/service.gd")
 const Relics = preload("res://relics/service.gd")
 const Save = preload("res://persistence/save_service.gd")
@@ -11,7 +15,22 @@ var current: Node
 var adapter: Adapter
 var _dialog: AcceptDialog
 
+var exit_prompt: ConfirmationDialog
+
 func _ready() -> void:
+	get_tree().quit_on_go_back = false
+	exit_prompt = ConfirmationDialog.new()
+	exit_prompt.title = "Exit Ashbound?"
+	exit_prompt.dialog_text = "Leave Sanctuary and close the game?"
+	exit_prompt.ok_button_text = "Exit"
+	exit_prompt.process_mode = Node.PROCESS_MODE_ALWAYS
+	exit_prompt.confirmed.connect(func(): get_tree().quit())
+	exit_prompt.visibility_changed.connect(_exit_visibility_changed)
+	# Keep the persistent exit UI separate from transient save notices.
+	var navigation := Node.new()
+	navigation.name = "Navigation"
+	add_child(navigation)
+	navigation.add_child(exit_prompt)
 	saves = Save.new()
 	saves.progression = account
 	saves.relics = relics
@@ -74,6 +93,7 @@ func show_refuge() -> void:
 	current.ability_picker.set_character(_selected_character())
 	_replace_visual(current, _selected_character())
 	current.start_run_requested.connect(_request_new)
+	current.replace_requested.connect(_replace_run)
 	current.resume_run_requested.connect(_request_resume)
 	current.training_requested.connect(open_training, CONNECT_DEFERRED)
 	add_child(current)
@@ -94,12 +114,27 @@ func _request_new() -> void:
 	if not adapter.available or _finish_run():
 		return
 	if saves.has_checkpoint():
-		current.show_panel("Continue your saved run first.")
+		current.confirm_replacement(saves.checkpoint.run_id)
 		return
 	if not saves.finish_quarantine():
 		current.show_panel("Free up storage first. Nothing was changed.")
 		return
 	_open_campaign.call_deferred(false)
+
+func _replace_run(run_id: String) -> void:
+	if not adapter.available or _finish_run():
+		return
+	if not saves.has_checkpoint() or saves.checkpoint.run_id != run_id:
+		current.refresh()
+		current.show_panel("Saved run changed. Choose again.")
+		return
+	adapter.confirm_abandon = false
+	if not saves.finish_quarantine() or not saves.clear_checkpoint():
+		current.refresh()
+		current.show_panel("Could not save. No new run started.")
+		return
+	current.refresh()
+	_request_new()
 
 func _request_resume() -> void:
 	if adapter.available and _finish_run():
@@ -172,9 +207,67 @@ func _selected_character() -> String:
 	return roster.selected_id()
 
 func _replace_visual(game: Node, id: String) -> void:
-	var old = game.get_node("PlayerVisual")
+	# Install before @onready caches PlayerVisual. The packed rig owns its
+	# entire visual subtree. replace_by would transplant its drawing nodes.
+	var old = game.get_node_or_null("PlayerVisual")
+	if old is CharacterVisual:
+		if old.is_node_ready():
+			old.select_character(id)
+		else:
+			old.character_id = id
+		return
+	if not old or game.is_inside_tree() or old.get_script() != preload("res://visuals/player_visual.gd"):
+		push_error("Expected the packed legacy rig before scene entry")
+		return
+	var index: int = old.get_index()
 	var view = load("res://visuals/characters/controller.tscn").instantiate()
 	view.name = "PlayerVisual"
 	view.character_id = id
-	old.replace_by(view)
 	old.free()
+	game.add_child(view)
+	game.move_child(view, index)
+
+func _exit_visibility_changed() -> void:
+	if is_instance_valid(current):
+		current.get_node("Mobile").set_process_input(not exit_prompt.visible)
+		get_tree().paused = exit_prompt.visible
+
+
+func _notification(what: int) -> void:
+	if not is_node_ready() or not is_instance_valid(current):
+		return
+	match what:
+		NOTIFICATION_WM_GO_BACK_REQUEST:
+			_back()
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+			# Mobile clears interrupted touches independently, including in menus.
+			if current is Campaign and current.playing and not get_tree().paused:
+				current.get_node("Mobile").pause_game()
+
+
+func _back() -> void:
+	var mobile = current.get_node("Mobile")
+	mobile.clear_input()
+	if is_instance_valid(_dialog) and _dialog.visible:
+		_dialog.hide()
+		_dialog.canceled.emit()
+	elif exit_prompt.visible:
+		exit_prompt.hide()
+	elif current is Refuge:
+		if current.active != "":
+			current.close_panel()
+		elif mobile.mode != mobile.Mode.PLAY:
+			mobile.navigate_back()
+		else:
+			exit_prompt.popup_centered()
+	elif current is Training and current.get_node("Display").modal.visible:
+		current.get_node("Display").close()
+	elif current is Campaign and current.archive.visible:
+		current.archive.navigate_back()
+	elif current is Campaign and current.field.market.visible:
+		current.field.market.close()
+	elif current.inventory_ui.visible:
+		current.inventory_ui.close()
+	elif mobile.mode != mobile.Mode.PLAY or not get_tree().paused:
+		# A mandatory route choice owns its pause until a route is selected.
+		mobile.navigate_back()
