@@ -2,13 +2,13 @@ name: Build Ashbound Android
 on:
   workflow_dispatch:
   push:
-    branches: [main, integration/world-090]
+    branches: [main, integration/world-090, integration/stability-092]
 permissions:
   contents: write
 jobs:
   apk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Import licensed monster artwork
@@ -62,15 +62,15 @@ jobs:
       - name: Import and smoke test
         run: |
           set -o pipefail
-          godot --headless --editor --path . --import --quit 2>&1 | tee /tmp/import.log
+          XDG_DATA_HOME="$(mktemp -d)" godot --headless --editor --path . --import --quit 2>&1 | tee /tmp/import.log
           if grep -E 'SCRIPT ERROR|Parse Error' /tmp/import.log; then exit 1; fi
-          godot --headless --path . --quit-after 120 2>&1 | tee /tmp/smoke.log
+          XDG_DATA_HOME="$(mktemp -d)" godot --headless --path . --quit-after 120 2>&1 | tee /tmp/smoke.log
           if grep -E 'SCRIPT ERROR|Parse Error' /tmp/smoke.log; then exit 1; fi
       - name: Validate campaign inheritance
         run: |
           set -o pipefail
           for script in combat/game.gd inventory/run.gd encounters/field.gd world/campaign.gd persistence/campaign.gd; do
-            godot --headless --path . --check-only -s "$script" 2>&1 | tee /tmp/check.log
+            XDG_DATA_HOME="$(mktemp -d)" godot --headless --path . --check-only -s "$script" 2>&1 | tee /tmp/check.log
             if grep -E 'SCRIPT ERROR|Parse Error' /tmp/check.log; then exit 1; fi
           done
       - name: Test actual Gatekeeper departure
@@ -78,35 +78,14 @@ jobs:
           set -o pipefail
           XDG_DATA_HOME="$(mktemp -d)" timeout 30 godot --headless --path . -s release/test_departure.gd 2>&1 | tee /tmp/departure.log
           if grep -E 'SCRIPT ERROR|Parse Error|Gatekeeper departure failed' /tmp/departure.log; then exit 1; fi
-      - name: Validate mobile controls and combat presentation
-        run: |
-          set -eo pipefail
-          suites=(controls/test_mobile.gd tests/readability.gd tests/hud_smoke.gd tests/combat.gd visuals/test_combat.gd)
-          suites+=(tests/camera/test_camera.gd tests/camera/test_hazards.gd)
-          for suite in "${suites[@]}"; do
-            XDG_DATA_HOME="$(mktemp -d)" timeout 90 godot --headless --path . -s "$suite" 2>&1 | tee /tmp/mobile.log
-            if grep -E 'SCRIPT ERROR|Parse Error' /tmp/mobile.log; then exit 1; fi
-          done
+      - name: Run complete headless regression inventory
+        run: bash tools/regression_092.sh
       - name: Verify rendered camera alignment
         run: |
           set -eo pipefail
           XDG_DATA_HOME="$(mktemp -d)" LIBGL_ALWAYS_SOFTWARE=1 timeout 120 xvfb-run -a godot --rendering-driver opengl3 --audio-driver Dummy --resolution 640x360 -s tests/camera/alignment.gd 2>&1 | tee /tmp/alignment.log
           if grep -E 'SCRIPT ERROR|Parse Error' /tmp/alignment.log; then exit 1; fi
           grep -F 'Alignment checks: 29, failures: 0' /tmp/alignment.log
-      - name: Validate expansion modules
-        run: |
-          set -o pipefail
-          for suite in characters/test_characters.gd abilities/test_abilities.gd builds/test_builds.gd builds/test_interactions.gd training/test_chamber.gd visuals/characters/test_characters.gd; do
-            XDG_DATA_HOME="$(mktemp -d)" timeout 90 godot --headless --path . -s "$suite" 2>&1 | tee /tmp/expansion.log
-            if grep -E 'SCRIPT ERROR|Parse Error' /tmp/expansion.log; then exit 1; fi
-          done
-      - name: Validate world expansion
-        run: |
-          set -o pipefail
-          for suite in world/test_run.gd world/test_expansion.gd world/test_checkpoint_090.gd world/test_map.gd visuals/biomes/test.gd enemies/expansion_090/test_roster.gd enemies/expansion_090/test_integration.gd bosses/expansion_090/test_encounters.gd traversal/test_traversal.gd exploration/test_exploration.gd exploration/test_sanctuary.gd; do
-            XDG_DATA_HOME="$(mktemp -d)" timeout 120 godot --headless --path . -s "$suite" 2>&1 | tee /tmp/world-expansion.log
-            if grep -E 'SCRIPT ERROR|Parse Error' /tmp/world-expansion.log; then exit 1; fi
-          done
       - name: Export APK
         run: |
           mkdir -p build
@@ -121,6 +100,8 @@ jobs:
           version=$(sed -n 's/^config\/version="\(.*\)"$/\1/p' project.godot)
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging build/Ashbound.apk > /tmp/manifest.txt
           grep -F "versionName='$version'" /tmp/manifest.txt
+          code=$(sed -n 's/^version\/code=//p' export_presets.cfg)
+          grep -F "package: name='com.christoferwa.ashbound' versionCode='$code'" /tmp/manifest.txt
           test -s build/Ashbound.apk
       - uses: actions/upload-artifact@v4
         with:

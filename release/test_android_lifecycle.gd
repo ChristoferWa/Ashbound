@@ -28,6 +28,10 @@ func run() -> void:
 	root.add_child(router)
 	await process_frame
 	check(not quit_on_go_back, "Android default quit disabled")
+	router._announce("Save notice")
+	back()
+	check(not router._dialog.visible and not router.exit_prompt.visible, "notice dismissed before exit")
+	await process_frame
 	var hub = router.current
 	hub.hero.x = hub.Hall.STATIONS[4]
 	hub.talk()

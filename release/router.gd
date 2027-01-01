@@ -26,7 +26,11 @@ func _ready() -> void:
 	exit_prompt.process_mode = Node.PROCESS_MODE_ALWAYS
 	exit_prompt.confirmed.connect(func(): get_tree().quit())
 	exit_prompt.visibility_changed.connect(_exit_visibility_changed)
-	add_child(exit_prompt)
+	# Keep the persistent exit UI separate from transient save notices.
+	var navigation := Node.new()
+	navigation.name = "Navigation"
+	add_child(navigation)
+	navigation.add_child(exit_prompt)
 	saves = Save.new()
 	saves.progression = account
 	saves.relics = relics
@@ -228,7 +232,10 @@ func _notification(what: int) -> void:
 func _back() -> void:
 	var mobile = current.get_node("Mobile")
 	mobile.clear_input()
-	if exit_prompt.visible:
+	if is_instance_valid(_dialog) and _dialog.visible:
+		_dialog.hide()
+		_dialog.canceled.emit()
+	elif exit_prompt.visible:
 		exit_prompt.hide()
 	elif current is Refuge:
 		if current.active != "":
