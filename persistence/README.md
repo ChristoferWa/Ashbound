@@ -64,6 +64,7 @@ Treat `checkpoint` as read-only. The sample host handles the following calls.
 | `restore_checkpoint(host, service.checkpoint)` | On explicit Continue with the host paused. |
 | `claim_reward(run_id, event_id, shards)` | For independent permanent rewards. Use the same stable event ID on every retry. True means paid and saved, exactly once. `victory`, `death` and `abandon` are reserved for `settle`. |
 | `settle(run_id, outcome, shards)` | Synchronously on death or victory before showing results. `shards` is the ledger event named after the outcome. If the campaign already paid the same amount for it, nothing is added. A different amount is refused. Credits that belong to the ending go in the optional fourth argument, a callable that runs inside the commit. False with `settlement_pending()` means that the result waits: show `settlement_notice()`. |
+| `discover(ids)` | When the designs known to the campaign change. New ones are saved by the next checkpoint or ending, together with the ore they cost. |
 | `clear_checkpoint()` | After explicit abandon confirmation. |
 
 After `load_profile()`, show `recovery_notice` and `quarantine_notice` to the
@@ -260,10 +261,11 @@ timeout 120 godot --headless -s persistence/test_integrity.gd
 timeout 120 godot --headless -s persistence/test_recovery.gd
 timeout 120 godot --headless -s persistence/test_permanence.gd
 timeout 180 godot --headless -s persistence/test_transactions.gd
+timeout 180 godot --headless -s persistence/test_continuity.gd
 ```
 
-The last four also open the release scene on `user://ashbound/`. If the
-directory exists, `test_integrity.gd` skips that case and the other three
+The last five also open the release scene on `user://ashbound/`. If the
+directory exists, `test_integrity.gd` skips that case and the other four
 fail. Set `XDG_DATA_HOME` to an empty directory first. Script errors in its output are failures too.
 
 For Android QA, background and force-stop during combat, after buying,

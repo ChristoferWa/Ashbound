@@ -1,13 +1,14 @@
 # Save Integrity 0.9.2
 
-Correction of the findings in three independent reviews of PR #31 (all: no go). The
-first covered `588b153`, the second `1505694`, the third `120127b`.
+Correction of the findings in four independent reviews of PR #31 (all: no go). The
+first covered `588b153`, the second `1505694`, the third `120127b`, the fourth `345d55a`.
 How saving works in general is described in `persistence/README.md`.
 
 ## Scope
 
 The save store, the save service, the restore paths of progression and relics,
-and how the release router reports storage problems. No gameplay balance, world
+how the release router reports storage problems, and when a design bought from the
+blacksmith is saved. No gameplay balance, world
 generator, version number, CI workflow, price or existing fixture was changed.
 The save format is still 3.
 
@@ -111,8 +112,8 @@ These are one commit each. Everything in the row is saved, or nothing is.
 
 | Action | In the same commit |
 |---|---|
-| Clearing a room | Checkpoint, boss, biome, elite and miniboss rewards, weapon discoveries |
-| Ending a run | Rewards of the last room, victory and first victory, receipts, statistics, `settled`, removal of the checkpoint |
+| Clearing a room | Checkpoint, boss, biome, elite and miniboss rewards, weapon discoveries, designs bought with the ore of the run |
+| Ending a run | Rewards of the last room, victory and first victory, receipts, statistics, `settled`, designs bought since the checkpoint, removal of the checkpoint |
 | `claim_reward` | Receipt and payment |
 | Purchase | Price paid, ownership, balance |
 
@@ -127,7 +128,7 @@ nothing has happened. After it the next start finds the new save, whatever happe
 |---|---|---|---|
 | true | `SAVED` | The new state is the save, also after a restart | If the rename failed, nothing more is saved until a reload |
 | false | `FAILED` | The old state is the save, also after a restart | The caller may retry. After a failed journal it has to reload first |
-| false | `UNKNOWN` | The journal could not be verified and not be removed | Nothing more is saved. Only a reload can tell |
+| false | `UNKNOWN` | The journal could not be verified and not be removed, readable or not | Nothing more is saved. Only a reload can tell. The answer stays `UNKNOWN` until then, also after a pause |
 
 A journal that fails its verification is removed, so `UNKNOWN` needs two errors. It is
 never reported as saved. No later operation can build on the guess, because the store
@@ -150,6 +151,25 @@ A room reward that cannot be saved is taken back too, and the room cannot be lef
 its checkpoint is saved. The archivist and the refuge say whether to free storage and
 retry, or to restart.
 
+### Listeners
+
+While the ledger is ahead of the disk, its `changed` signal and the `warning` of the save
+service wait. They are sent when the transaction is over and the service is up to date,
+so a listener may save at once. A refused transaction sends no `changed`.
+
+### Designs and ore
+
+Ore belongs to the run, a design to the player. The blacksmith takes the ore in the run
+at once, and both are saved by the next checkpoint or by the ending of the run. In an
+unfinished room that is when the room is cleared. If the game is closed before, the
+player has the ore again and not the design, like all other spending since the entry.
+The blacksmith says so. Nothing is refused and no price has changed.
+
+Other permanent things that a run can give were checked: weapon discoveries, secrets,
+trials and their receipts are saved with the checkpoint, statistics and characters with
+the ending, rewards as above. Upgrades, relics and the character are bought or chosen in
+the refuge, never during a run.
+
 ### Permanent history
 
 A newer copy must have everything the newest accepted older copy has. Only what the
@@ -158,7 +178,7 @@ for lacking it.
 
 | Kind | Fields | Rule |
 |---|---|---|
-| Permanent, only grows | `characters.unlocked` with retired IDs, `achievements`, `weapon_discoveries`, `arsenal_discoveries`, `relics.owned`, ledger `owned` | No ID may disappear |
+| Permanent, only grows | `characters.unlocked` with retired IDs (a list of texts, as the character service reads it), `achievements`, `weapon_discoveries`, `arsenal_discoveries`, `relics.owned`, ledger `owned` | No ID may disappear |
 | Permanent, written once | `settled`, `claims`, ledger `claims`, `prices`, `relic_spending` | Same key, same value |
 | Lifetime counters | `statistics`, with `bestiary`, `weapon_usage`, `discovered_items` and the optional secret fields | May not go down or disappear |
 | Set by a migration only | Ledger `adjustment` | Same value. If only the older copy, just migrated, has one, a newer copy that adds up without it wins |
@@ -178,6 +198,14 @@ and `save`. Only when all three are done may new content use the ordinary number
 stop or error on the way leaves copies with the same content, so it does not matter
 which one wins. If it cannot be completed, the commit fails and nothing has changed.
 Renumbering happens once, not at every save.
+
+After that, a refused copy or quarantine file may have a higher number than every later
+save. So each save names the kept files it came after when their numbers do not show it,
+in `superseded`, a list of file names beside `version`. It is part of the same write.
+Named files are history: they prove nothing, are not counted, and cannot win later if
+another build could read them. Renumbering alone only names what was history before, so
+evidence that a run has ended survives a stop there. Ordinary saves have no such
+field. The format is still 3, and a save without the field works as before.
 
 ## Findings of the first review
 
@@ -395,11 +423,46 @@ All were reproduced on `120127b` with the scripts of the review. The tests are i
 - **F, notice:** the router tells the player when an older copy took over, and that recent
   progress may be missing. It then promises nothing about permanent progress. [notices]
 
+## Findings of the fourth review
+
+All seven were reproduced on `345d55a` with the scripts of the review, with the same
+output. The tests are in `persistence/test_continuity.gd`.
+
+### R3-B1 – confirmed new runs disappeared after renumbering
+
+- **Cause:** the order of a save and a refused copy was read from their numbers alone. A
+  copy with 2^53-1 stayed newer than everything saved later with ordinary numbers, and
+  its other run ID "proved" that each new run had ended. 2^53-2 had the same fault.
+- **Correction:** `superseded`, above.
+- **Tests:** [new_runs] 9 numbers × 3 places × 2 kinds of refusal × 3 runs in a row, each
+  started, saved twice and ended with restarts between. [new_run_stops],
+  [new_run_faults] pairs of errors, [ended_runs] the opposite direction, [later_builds]
+
+### R3-B2 – designs without paying
+
+- **Cause:** the router saved the design at once, together with the checkpoint from the
+  entry of the room, which still had the ore. Also in 0.9.1.
+- **Correction:** "Designs and ore". A design already saved by an older build is kept.
+- **Tests:** [smith], [smith_faults], through the real buttons and the release router
+
+### Smaller findings
+
+- **R3-M1, `UNKNOWN` became `FAILED`:** it now stays. A journal that exists but cannot be
+  read is unknown too. [unknown]
+- **R3-M2, a listener counted a victory twice:** see "Listeners". [listeners]
+- **R3-M3, a generic `victory` reward ended a run:** `claim_reward` leaves a receipt in the
+  profile too, the campaign does not. With such a receipt the run goes on, and can
+  still be ended. The event is not paid again. [victory_receipts]
+- **R3-M4, `characters.unlocked` as a dictionary:** it is not what the character service
+  reads, so the older copy wins. Alone, the save loads and the original is kept. [rosters]
+- **Signals at a refused checkpoint:** the code was right, the test was missing. [signals]
+
 ## Test results
 
 Godot 4.5.1.stable.official.f62fdbde1, headless, a new `XDG_DATA_HOME` per script.
-46 of 46 scripts pass, without script or parse errors.
+47 of 47 scripts pass, without script or parse errors.
 
+- `test_continuity.gd`: 36509 checks, 0 failures.
 - `test_transactions.gd`: 44068 checks, 0 failures.
 - `test_permanence.gd`: 30753 checks, 0 failures. It was 29763 on `120127b`: renumbering
   adds writes to stop at. The table below is from `120127b`.
@@ -444,6 +507,25 @@ Twelve safeguards were removed one at a time, by hand. Each time the case for it
 ordinary errors were not. `last_faults` stops early on `120127b`, because that code keeps
 no original for a missing roster.
 
+| Case in `test_continuity.gd` | Checks | Failures now | Failures on `345d55a` |
+|---|---|---|---|
+| new_runs | 3357 | 0 | 546 of 3279 |
+| new_run_stops | 13140 | 0 | 762 |
+| new_run_faults | 4364 | 0 | 106 |
+| ended_runs | 15120 | 0 | 0 |
+| later_builds | 16 | 0 | 10 |
+| smith | 88 | 0 | 16 |
+| smith_faults | 28 | 0 | 2 |
+| listeners | 210 | 0 | 8 |
+| signals | 4 | 0 | 0 |
+| unknown | 80 | 0 | 17 |
+| victory_receipts | 63 | 0 | 7 |
+| rosters | 39 | 0 | 11 |
+
+`signals` and `ended_runs` guard what was right already. 25 safeguards of the fourth
+correction were removed one at a time. Five survived the first round and got tests. Now a
+case fails for each, and also for the thirty below, which were run again.
+
 Thirty safeguards of the third correction were removed one at a time in copies. A case
 failed every time. The first round had four survivors. Three were gaps and got tests, the
 fourth was a guard that existed twice and is now in one place.
@@ -477,6 +559,7 @@ history, health, gold, relics and 193 shards.
 | `items/test_affixes.gd` | pass | pass | 4 → 4 |
 | `items/test_loot.gd` | pass | pass | 0 → 0 |
 | `persistence/test_campaign.gd` | pass | pass | 0 → 0 |
+| `persistence/test_continuity.gd` | – | new, pass | – → 0 |
 | `persistence/test_integrity.gd` | pass | pass | 42 → 0 |
 | `persistence/test_recovery.gd` | new | pass | – → 0 |
 | `persistence/test_permanence.gd` | – | new, pass | – → 0 |
@@ -550,6 +633,10 @@ Simulated on Linux, headless:
   kept in `save.refused.*`. That includes the payout of a run that ended there.
 - While the result of a run is waiting, the balance on screen includes it. If the game is
   closed then, the last room has to be played again.
+- Runs that an earlier build set aside because of R3-B1 are not brought back. They are in
+  `run-quarantine.*`.
+- A player who used a generic reward called `victory` in such a build gets that amount, not
+  the one of the campaign, when the run is won. No release has used that name.
 - `UNKNOWN` is settled by a reload. Until then the player can only restart.
 - If the first save of a damaged profile is the only copy, lost characters and statistics
   cannot be restored. The original is in `save.account.*`.
