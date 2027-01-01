@@ -2,7 +2,7 @@
 
 Every Android build is signed with one permanent key held in GitHub Actions secrets. The build fails unless the APK carries the one certificate the owner has approved in Git.
 
-**Status on the signing branch:** The owner approved the pinned certificate for ASHBOUND 0.9.2 (14). Only feature/android-signing-092 has environment access. Before promoting to any other branch, review its workflow and explicitly authorize that branch in android-signing. Remove temporary access after promotion.
+**Verified on Android.** Permanently signed 0.9.2 (14) updated to 0.9.2a (15) with saved progress intact. Both builds match the owner-approved certificate. Keep the existing key and backups. The setup steps below document initial provisioning.
 
 ## What was wrong
 
@@ -65,7 +65,7 @@ Copy the `SHA256:` line.
 
 ### 3. Add the GitHub secrets
 
-In the repository, open **Settings → Environments → New environment** and name it `android-signing`. Under **Deployment branches and tags**, choose **Selected branches and tags** and add `main` and `integration/world-090`, plus `feature/android-signing-092` until it is merged. The workflow cannot run on a branch missing from this list. Optionally add yourself as a required reviewer, in which case every build waits for your approval.
+Restrict the GitHub environment `android-signing` to reviewed deployment branches. Allow `main` for ongoing releases and remove temporary access for `feature/android-signing-092` after promotion. An optional required reviewer can approve each deployment.
 
 Add these three **environment secrets**:
 

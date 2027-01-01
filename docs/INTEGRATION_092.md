@@ -1,3 +1,5 @@
+> Historical report for the temporary 0.9.2 APK. See the [changelog](../CHANGELOG.md) for the signed 0.9.2a release and device verification.
+
 # ASHBOUND 0.9.2 Android integration
 
 [Draft #40](https://github.com/ChristoferWa/Ashbound/pull/40) targets main from `integration/stability-092`. Development build only. Package `com.christoferwa.ashbound`, Android code 14, landscape. The blank preset version name inherits `application/config/version` (0.9.2). No separate hard-coded release labels were found in game scripts or scenes.
