@@ -7,6 +7,12 @@ const LIMIT := 8 * 1024 * 1024
 const MAX_GENERATION := 1 << 53
 # What the last commit did. UNKNOWN: it was refused, but may still be on disk.
 enum { SAVED, FAILED, UNKNOWN }
+# What one look at a file showed. Only the first three are certain. UNREADABLE
+# files exist, or may exist, and can hold anything, so nothing may replace them.
+enum { MISSING, DAMAGED, INTACT, UNREADABLE }
+const NAMES := ["save", "save.pending", "save.bak"]
+# Kept files that can tell how a run went on. The others are never read.
+const EVIDENCE := ["save.refused", "run-quarantine"]
 var outcome := FAILED
 # Commits that got as far as asking the disk.
 var attempts := 0
@@ -17,6 +23,11 @@ var message := ""
 # Intact copies at least as new as the loaded one that could not be used, as
 # stored. Includes those an earlier, interrupted recovery already moved aside.
 var newer := []
+# The same for runs that were set aside.
+var set_aside := []
+# The load stopped because a file that may matter could not be read. Nothing was
+# decided and nothing was changed, so loading again later is safe.
+var uncertain := false
 # File name to [body, generation]. Originals that must be on disk before the
 # next commit may replace the save.
 var _staged := {}
@@ -33,6 +44,15 @@ var _files := {}
 # Kept files the loaded save came after, although their numbers are higher.
 # After renumbering the numbers alone no longer tell, so each save names them.
 var _superseded := []
+# The same, but nobody has been able to read them yet. They only get here when
+# they cannot matter: the save had no run then, and any run since is newer.
+var _unread := []
+# The result of the last look at a file.
+var _state := MISSING
+# What the load saw: name to verified bytes, empty for a damaged file. Everything
+# is decided from this, so a file that comes or goes meanwhile changes nothing.
+var _bodies := {}
+var _listing := []
 
 
 func _init(directory: String) -> void:
@@ -46,24 +66,78 @@ static func _digest(bytes: PackedByteArray) -> PackedByteArray:
 	return context.finish()
 
 
-# Verified bytes without the digest. Empty when missing, short or damaged.
+# One attempt. Verified bytes without the digest, or nothing and the reason in
+# _state. file_exists() says no for a file in a folder that refuses access, so
+# only the error of the attempt to open it proves that a file is missing.
 func _body(path: String) -> PackedByteArray:
+	_state = UNREADABLE
 	var file := FileAccess.open(path, FileAccess.READ)
-	if not file or file.get_length() <= 32 or file.get_length() > LIMIT:
+	if not file:
+		if FileAccess.get_open_error() == ERR_FILE_NOT_FOUND or DirAccess.dir_exists_absolute(path):
+			_state = MISSING
 		return PackedByteArray()
-	var digest := file.get_buffer(32)
-	var body := file.get_buffer(file.get_length() - 32)
-	return body if digest == _digest(body) else PackedByteArray()
+	var length := file.get_length()
+	if length > LIMIT:
+		_state = DAMAGED
+		return PackedByteArray()
+	var bytes := file.get_buffer(length)
+	if bytes.size() != length or file.get_error() != OK or not file.get_buffer(1).is_empty():
+		return PackedByteArray()
+	var body := bytes.slice(32)
+	_state = INTACT if not body.is_empty() and bytes.slice(0, 32) == _digest(body) else DAMAGED
+	return body if _state == INTACT else PackedByteArray()
 
 
-func _read(path: String) -> Dictionary:
-	var body := _body(path)
+# Tries again if an attempt fails, and believes in damage only if it is seen twice.
+func _inspect(path: String) -> PackedByteArray:
+	var damaged := 0
+	for attempt in 3:
+		_state = UNREADABLE
+		var body := _body(path)
+		if not body.is_empty():
+			_state = INTACT
+			return body
+		damaged += int(_state == DAMAGED)
+		if _state == MISSING or damaged == 2:
+			return body
+	_state = UNREADABLE
+	return PackedByteArray()
+
+
+static func _decode(body: PackedByteArray) -> Dictionary:
 	if body.is_empty():
 		return {}
 	var data = bytes_to_var(body)
-	if not data is Dictionary or not data.get("generation") is int or data.generation < 1:
-		return {}
+	return data if data is Dictionary and data.get("generation") is int and data.generation >= 1 else {}
+
+
+func _read(path: String) -> Dictionary:
+	var data := _decode(_inspect(path))
+	if _state == INTACT and data.is_empty():
+		_state = DAMAGED
 	return data
+
+
+# Reads the three copies and the folder once. False if anything is uncertain, also
+# when the folder and the files do not agree about what exists.
+func _look() -> bool:
+	_bodies.clear()
+	_listing.clear()
+	for name in NAMES:
+		var body := _inspect(root.path_join(name))
+		if _state == UNREADABLE:
+			return false
+		if _state != MISSING:
+			_bodies[name] = body
+	var folder := DirAccess.open(root)
+	if not folder or folder.list_dir_begin() != OK:
+		return false
+	var entry := folder.get_next()
+	while not entry.is_empty():
+		if not folder.current_is_dir():
+			_listing.append(entry)
+		entry = folder.get_next()
+	return NAMES.all(func(name): return _bodies.has(name) == (name in _listing))
 
 
 # Chooses the newest copy that validate accepts. Only reads: the caller decides
@@ -71,9 +145,14 @@ func _read(path: String) -> Dictionary:
 # with an empty message means that there is no save yet. Validation may migrate
 # the returned data, but repairs always write back the original bytes.
 # keeps(copy, other) may veto a copy that has lost something an earlier one has.
-func find_best(version: int, validate: Callable, keeps := Callable()) -> Dictionary:
+# If uncertain is set afterwards, a file could not be read and nothing was chosen.
+# again judges the files as the last call saw them, without looking at the disk.
+func find_best(version: int, validate: Callable, keeps := Callable(), again := false) -> Dictionary:
 	writable = false
 	message = ""
+	uncertain = false
+	set_aside.clear()
+	_unread = []
 	generation = 0
 	newer.clear()
 	_newest = 0
@@ -87,31 +166,33 @@ func find_best(version: int, validate: Callable, keeps := Callable()) -> Diction
 	_original = PackedByteArray()
 	if not root.begins_with("user://") or DirAccess.make_dir_recursive_absolute(root) != OK:
 		message = "Save directory unavailable."
+		uncertain = root.begins_with("user://")
 		return {}
+	if not again and not _look():
+		return _unsure()
 	var found := false
 	var usable := [] # Rows of [data, body, name], newest first.
 	var backup_generation := 0
 	var refused := []
-	for name in ["save", "save.pending", "save.bak"]:
-		var path := root.path_join(name)
-		if not FileAccess.file_exists(path):
+	for name in NAMES:
+		if not _bodies.has(name):
 			continue
 		found = true
-		var candidate := _read(path)
+		var candidate := _decode(_bodies[name])
 		if candidate.is_empty():
 			continue
 		if candidate.get("version") is int and candidate.version > version:
 			message = "Newer save format. Update Ashbound before continuing."
 			return {}
 		if not validate.call(candidate):
-			refused.append(_body(path))
+			refused.append(_bodies[name])
 			continue
 		if name == "save.bak":
 			backup_generation = candidate.generation
 		var at := 0
 		while at < usable.size() and usable[at][0].generation >= candidate.generation:
 			at += 1
-		usable.insert(at, [candidate, _body(path), name])
+		usable.insert(at, [candidate, _bodies[name], name])
 	# A copy that another one came after is out, even if its number is higher.
 	usable = usable.filter(func(row):
 		var name := _kept_name("save.refused", row[1], row[0].generation)
@@ -128,7 +209,7 @@ func find_best(version: int, validate: Callable, keeps := Callable()) -> Diction
 		_latest = _original
 		_source = usable[0][2]
 		generation = best.generation
-		_superseded = _names_in(best)
+		_note_names(best)
 	for row in usable:
 		_count(row[0].generation)
 	# An intact copy at least as new as the winner holds progress we cannot use.
@@ -136,16 +217,23 @@ func find_best(version: int, validate: Callable, keeps := Callable()) -> Diction
 	for body in refused:
 		var record: Dictionary = bytes_to_var(body)
 		var name := _kept_name("save.refused", body, record.generation)
-		if name in _superseded:
+		if name in _superseded or name in _unread:
 			_files[name] = record.generation
 			continue
 		_count(record.generation)
 		if record.generation >= generation:
 			_stage("save.refused", body, record.generation)
 			newer.append(record)
-	_read_kept(found)
+	if not _read_kept(found, best.get("run") not in [null, {}]):
+		return _unsure()
 	_backup_stale = found and backup_generation != generation
 	return best
+
+
+func _unsure() -> Dictionary:
+	uncertain = true
+	message = "Your save could not be read right now. Nothing was changed. Try again or restart the game."
+	return {}
 
 
 func _count(number: int) -> void:
@@ -163,9 +251,11 @@ func _next() -> int:
 
 # An interrupted recovery may have reused the path of a refused copy already.
 # Then the kept file is the only one that still tells how far the player got.
-# Files older than the loaded save are history and are not even opened.
-func _read_kept(found: bool) -> void:
-	for name in DirAccess.get_files_at(root):
+# Files older than the loaded save are history and are not even opened. False if
+# one that may end the run of that save could not be read. Without a run nothing
+# depends on it, and the save goes on without calling the file history.
+func _read_kept(found: bool, has_run: bool) -> bool:
+	for name: String in _listing:
 		var parts := name.split(".g")
 		if parts.size() != 2 or not parts[1].get_slice(".", 0).is_valid_int():
 			continue
@@ -173,35 +263,59 @@ func _read_kept(found: bool) -> void:
 		_files[name] = number
 		if name in _superseded:
 			continue
-		_count(number)
-		if found and parts[0] == "save.refused" and number >= generation and not _staged.has(name):
-			var record := _read(root.path_join(name))
-			if not record.is_empty():
-				newer.append(record)
+		var waiting: bool = name in _unread
+		if not waiting:
+			_count(number)
+		if not found or parts[0] not in EVIDENCE or number < generation or _staged.has(name):
+			continue
+		var record := _read(root.path_join(name))
+		if _state in [MISSING, UNREADABLE]:
+			if has_run and not waiting:
+				return false
+			if not waiting:
+				_unread.append(name)
+		elif waiting:
+			_unread.erase(name)
+			_superseded.append(name)
+		elif not record.is_empty():
+			(newer if parts[0] == "save.refused" else set_aside).append(record)
+	return true
 
 
 static func _names_in(data: Dictionary) -> Array:
-	var names = data.get("superseded")
-	return names if names is Array else []
+	var names := []
+	for key in ["superseded", "unread"]:
+		if data.get(key) is Array:
+			names.append_array(data[key])
+	return names
+
+
+func _note_names(data: Dictionary) -> void:
+	_superseded = data.superseded.duplicate() if data.get("superseded") is Array else []
+	_unread = data.unread.duplicate() if data.get("unread") is Array else []
+
+
+# Has anybody seen what is in this kept file, or is it a kind that proves nothing?
+func _known(name: String) -> bool:
+	if name in _superseded or name.get_slice(".g", 0) not in EVIDENCE:
+		return true
+	_read(root.path_join(name))
+	return _state in [INTACT, DAMAGED]
 
 
 # Names the kept files that data comes after, if its number does not show it.
+# superseded only has files whose content was known or that cannot be evidence.
 func _supersede(data: Dictionary, names: Array) -> void:
-	data.erase("superseded")
 	names = names.filter(func(name): return _files[name] >= data.generation)
-	if not names.is_empty():
-		data["superseded"] = names
-
-
-# Every intact kept file of one kind that the loaded save did not come after.
-func kept(prefix: String) -> Array:
-	var records := []
-	for name in _files:
-		if name.begins_with(prefix + ".g") and _files[name] >= generation and name not in _superseded:
-			var record := _read(root.path_join(name))
-			if not record.is_empty():
-				records.append(record)
-	return records
+	for name in names:
+		if name not in _unread and not _known(name):
+			_unread.append(name)
+	var lists := {"superseded": names.filter(func(name): return name not in _unread),
+		"unread": names.filter(func(name): return name in _unread)}
+	for key in lists:
+		data.erase(key)
+		if not lists[key].is_empty():
+			data[key] = lists[key]
 
 
 # Repairs the files around the copy that find_best returned and allows commits.
@@ -274,7 +388,7 @@ static func _kept_name(prefix: String, body: PackedByteArray, number: int) -> St
 
 func _flush_staged() -> bool:
 	for name in _staged.keys():
-		if _read(root.path_join(name)).is_empty() and not _write(name, _staged[name][0], _staged[name][1]):
+		if _read(root.path_join(name)).is_empty() and (_state == UNREADABLE or not _write(name, _staged[name][0], _staged[name][1])):
 			return false
 		_staged.erase(name)
 	return true
@@ -288,7 +402,7 @@ func _renumber(number: int) -> bool:
 	var data: Dictionary = bytes_to_var(_latest)
 	data.generation = number
 	# Only what was history already. Newer evidence stays newer until a commit.
-	_supersede(data, _files.keys().filter(func(name): return _files[name] < generation or name in _superseded))
+	_supersede(data, _files.keys().filter(func(name): return _files[name] < generation or name in _superseded or name in _unread))
 	var body := var_to_bytes(data)
 	for name in ["save.pending", "save.bak"]:
 		if not _write(name, body, number):
@@ -297,7 +411,7 @@ func _renumber(number: int) -> bool:
 		return false
 	generation = number
 	_latest = body
-	_superseded = _names_in(data)
+	_note_names(data)
 	_count(number)
 	return true
 
@@ -306,9 +420,12 @@ func _renumber(number: int) -> bool:
 # file that cannot be read now may be readable at the next start.
 func _discard() -> bool:
 	var path := root.path_join("save.pending")
-	if FileAccess.file_exists(path):
-		_remove(path)
-	return not FileAccess.file_exists(path)
+	_inspect(path)
+	if _state == MISSING:
+		return true
+	_remove(path)
+	_inspect(path)
+	return _state == MISSING
 
 
 func _remove(path: String) -> bool:
@@ -353,7 +470,7 @@ func commit(data: Dictionary) -> bool:
 	var mirrored := _write("save.bak", body, next)
 	generation = next
 	_latest = body
-	_superseded = _names_in(data)
+	_note_names(data)
 	_count(next)
 	if not _promote():
 		message = "Saved to pending file. Reload before writing again."

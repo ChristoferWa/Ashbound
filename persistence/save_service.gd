@@ -40,7 +40,10 @@ var _settling := false
 var _discovered := []
 # While the ledger is ahead of the disk nobody is told anything.
 var _holding := 0
-var _held := []
+var _held := [] # Rows of [signal, text].
+# A service or listener that calls back in the middle of these is refused.
+var _loading := false
+var _committing := false
 # What the last load found odd but could handle. For logs and tests.
 var diagnostics := PackedStringArray()
 
@@ -281,16 +284,37 @@ func _account_state(p: Dictionary) -> Dictionary:
 	return progression.with_saved_balance(state, p.ash_shards) if _own_progression() else state
 
 
+# True when the profile is loaded. Nobody is told anything before the load is over,
+# and until then nothing can be saved. A listener that loads again only gets the
+# result. When can_retry_load() is true afterwards, calling this again is safe.
 func load_profile() -> bool:
+	if _loading:
+		return _ready_to_save
+	if _committing or _holding > 0:
+		return false
+	_loading = true
 	_ready_to_save = false
+	var blocked := _hush()
+	var loaded := _load()
+	_unhush(blocked, loaded)
+	_loading = false
+	return _ready_to_save
+
+
+# A file could not be read. Nothing was changed, so it may work in a moment.
+func can_retry_load() -> bool:
+	return not _ready_to_save and store.uncertain
+
+
+func _load() -> bool:
 	quarantine_notice = ""
 	recovery_notice = ""
 	diagnostics.clear()
 	var data := store.find_best(VERSION, _openable, _keeps)
-	if data.is_empty() and not store.message.is_empty():
-		data = store.find_best(VERSION, _repairable, _keeps)
+	if data.is_empty() and not store.message.is_empty() and not store.uncertain:
+		data = store.find_best(VERSION, _repairable, _keeps, true)
 	if not store.message.is_empty():
-		warning.emit(store.message)
+		_warn(store.message)
 		return false
 	var loaded: Dictionary = data.get("profile", defaults())
 	# Permanent history only: going back to an older checkpoint is fine. A build
@@ -300,7 +324,7 @@ func load_profile() -> bool:
 		known = known.duplicate()
 		known.erase("characters")
 	if not known.is_empty() and not _keeps({"profile": loaded}, {"profile": known}):
-		warning.emit("The save files are older than this session. Files preserved. Restart to use them.")
+		_warn("The save files are older than this session. Files preserved. Restart to use them.")
 		return false
 	# The files are repaired before the services see anything, so a failed load
 	# leaves the live state alone. A provider that cannot be asked in advance has
@@ -310,7 +334,7 @@ func load_profile() -> bool:
 		return false
 	var recovered := store.recover()
 	if not store.message.is_empty():
-		warning.emit(store.message)
+		_warn(store.message)
 	if not recovered:
 		_uninstall(before)
 		return false
@@ -326,15 +350,15 @@ func load_profile() -> bool:
 	quarantine_pending = false
 	_settlement = {}
 	_discovered = []
-	_ready_to_save = true
 	if store.newer.any(func(record): return record.generation > store.generation):
 		recovery_notice = "The newest save could not be used, so an older copy was loaded. Your latest progress may be missing. The newer file was kept."
-		warning.emit(recovery_notice)
+		_warn(recovery_notice)
 	var run = data.get("run")
 	if run == null:
 		run = {}
 	_grant_slots(run)
 	var problem := _run_blocker(run)
+	_ready_to_save = true
 	if problem.is_empty() and not run.is_empty() and _won_and_paid(run.run_id):
 		# Older builds could save the payment without the ending. Finish it.
 		checkpoint = run
@@ -359,7 +383,7 @@ func _install(p: Dictionary, asked: bool, before: Array) -> bool:
 		var next: Dictionary = p.relics.duplicate(true) if is_same(service, relics) else _account_state(p)
 		if not service.restore_profile(next):
 			_uninstall(before)
-			warning.emit(("Relic" if is_same(service, relics) else "Progression") + " data could not be restored.")
+			_warn(("Relic" if is_same(service, relics) else "Progression") + " data could not be restored.")
 			return false
 		before.append([service, state])
 	return true
@@ -424,7 +448,7 @@ static func _claimed(p: Dictionary, id: String, event: String) -> bool:
 # set aside for this reason, if the game stopped before the save dropped it. The
 # store leaves out files from before the loaded save: that save knew better.
 func _ended_later(id: String) -> bool:
-	for record in store.kept("run-quarantine"):
+	for record in store.set_aside:
 		if is_same(record.get("reason"), "already settled") and record.get("run") is Dictionary and is_same(record.run.get("run_id"), id):
 			return true
 	for record in store.newer:
@@ -495,10 +519,10 @@ func _quarantine(original: Dictionary, problem: String) -> void:
 		"time": int(Time.get_unix_time_from_system()), "run": original.get("run")})
 	quarantine_pending = true
 	_quarantine_reason = problem
-	if save_profile():
+	if _commit(profile, checkpoint):
 		return
 	quarantine_notice = "Your saved run could not be continued (%s), and there is no room to store it separately. Your original save is unchanged. Free up storage: until then nothing new can be saved." % problem
-	warning.emit(quarantine_notice)
+	_warn(quarantine_notice)
 
 
 # Retry after a storage problem. True when no quarantine is waiting. Call it
@@ -513,8 +537,17 @@ func finish_quarantine() -> bool:
 # True when the data is saved. False when it is not, see Store.commit for the one
 # exception. After that every further save is refused until a reload.
 func _commit(p: Dictionary, run: Dictionary, sync_services := true) -> bool:
-	if not _ready_to_save or (settlement_pending() and not _settling):
+	if _committing or not _ready_to_save or (settlement_pending() and not _settling):
 		return false
+	_committing = true
+	_holding += 1
+	var saved := _write_commit(p, run, sync_services)
+	_committing = false
+	_release()
+	return saved
+
+
+func _write_commit(p: Dictionary, run: Dictionary, sync_services: bool) -> bool:
 	var data := {"version": VERSION, "profile": p.duplicate(true), "run": run.duplicate(true)}
 	if sync_services and progression:
 		data.profile.progression = progression.serialize_profile()
@@ -546,7 +579,7 @@ func _commit(p: Dictionary, run: Dictionary, sync_services := true) -> bool:
 		if set_aside:
 			quarantine_notice = "Your saved run could not be continued (%s). It was set aside%s." % [_quarantine_reason, ", and your permanent progress is safe" if recovery_notice.is_empty() else ""]
 			_warn(quarantine_notice)
-			quarantine_finished.emit(quarantine_notice)
+			_held.append([quarantine_finished, quarantine_notice])
 	return saved
 
 
@@ -636,26 +669,35 @@ func _can_undo() -> bool:
 # there would save rewards without the rest of the transaction, so the signals
 # of the ledger and our own warnings wait until it is over.
 func _hush() -> bool:
+	_holding += 1
+	if not progression:
+		return false
 	var before: bool = progression.is_blocking_signals()
 	progression.set_block_signals(true)
-	_holding += 1
 	return before
 
 
 func _unhush(before: bool, changed: bool) -> void:
-	progression.set_block_signals(before)
 	_holding -= 1
-	if changed and not before and progression.has_signal("changed"):
-		progression.emit_signal("changed")
+	if progression:
+		progression.set_block_signals(before)
+		if changed and not before and progression.has_signal("changed"):
+			progression.emit_signal("changed")
+	_holding += 1
+	_release()
+
+
+func _release() -> void:
+	_holding -= 1
 	while _holding == 0 and not _held.is_empty():
-		warning.emit(_held.pop_front())
+		var row: Array = _held.pop_front()
+		row[0].emit(row[1])
 
 
 func _warn(text: String) -> void:
-	if _holding > 0:
-		_held.append(text)
-	else:
-		warning.emit(text)
+	_holding += 1
+	_held.append([warning, text])
+	_release()
 
 
 func _capture_checkpoint(host) -> bool:
