@@ -82,8 +82,9 @@ data.traversal = {
 * Enemy descriptors use position.y at the walkable top and position.x
   within the span. Keep spawn order stable. Unsupported heights fall back
   to ground. AI writes desired X during tick. The adapter then applies
-  carry, limits and falling. Read enemy.get("floor_y", game.GROUND) for
-  feet, traversal.support(feet) for a ledge, limit_x(feet, target, margin)
+  carry, limits and falling. Read EnemyKinds.feet(enemy, game.GROUND) for
+  feet. Species 13-28 keep them in enemy.y and floor_y is only the floor
+  below them. Use traversal.support(feet) for a ledge, limit_x(feet, target, margin)
   for movement and blocked(a,b) for solid line tests. One-way platforms
   permit shots. Exit resolution remains with the campaign.
 * Renderers draw static ledges via set_platforms. The host paints dynamic

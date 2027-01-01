@@ -20,6 +20,16 @@ static func ordinary(kind: int) -> bool:
 	return kind >= 13 and kind <= 28
 
 
+# World position of an enemy's feet as rendered. Species 13-28 own `y`, their lift
+# is derived from it. The rest stand on `floor_y` and lift raises the sprite.
+# For species 13-28 floor_y is only the ground below them, never a contact height.
+static func feet(enemy: Dictionary, ground: float) -> Vector2:
+	if enemy.has("y"):
+		return Vector2(enemy.x, enemy.y)
+	var lift: float = enemy.brain.lift if enemy.has("brain") and "lift" in enemy.brain else 0.0
+	return Vector2(enemy.x, enemy.get("floor_y", ground) - lift)
+
+
 static func biome_id(value) -> int:
 	if value is int:
 		return value if value >= 5 and value <= 8 else -1
