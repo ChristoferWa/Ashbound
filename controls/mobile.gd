@@ -231,6 +231,7 @@ func _notification(what: int) -> void:
 		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_WINDOW_FOCUS_OUT:
 			clear_input()
 		NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN:
+			clear_input()
 			reflow()
 
 func _release(index: int) -> void:
@@ -252,10 +253,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE:
 			get_viewport().set_input_as_handled()
-			if mode in [Mode.PLAY, Mode.EDIT]:
-				pause_game()
-			else:
-				resume()
+			navigate_back()
 		elif mode == Mode.PLAY and game:
 			if event.physical_keycode == KEY_E:
 				_interact()
@@ -327,7 +325,16 @@ func _switch(next: Mode) -> void:
 	$Surface.visible = mode in [Mode.PLAY, Mode.EDIT]
 	reflow()
 
+func navigate_back() -> void:
+	if mode in [Mode.PLAY, Mode.EDIT]:
+		pause_game()
+	else:
+		resume()
+
 func pause_game() -> void:
+	if game and game.has_method("cancel_combat_input"):
+		clear_input()
+		game.cancel_combat_input()
 	if mode == Mode.EDIT:
 		_save()
 	$Menu/Auto.set_pressed_no_signal(layout.automatic)

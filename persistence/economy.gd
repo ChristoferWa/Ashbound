@@ -65,6 +65,9 @@ static func restore(source, seed_value: int, codec) -> Run:
 	run._serial = data.serial
 	run.transition_amount = data.transition
 	var f: Dictionary = data.flask
+	if not f.get("capacity", 2) is int or not data.get("progression", {}) is Dictionary:
+		validation_error = "flask capacity or progression"
+		return null
 	run.flask = RunFlask.new({"max_flask_charges":f.get("capacity",2)})
 	run.progression = data.get("progression",{})
 	if not f.get("charges") is int or f.charges < 0 or f.charges > run.flask.max_charges:
@@ -87,11 +90,11 @@ static func restore(source, seed_value: int, codec) -> Run:
 			return null
 		run.bag.append(item)
 	for key in data._rested:
-		if not key is String or data._rested[key] != true:
+		if not key is String or not data._rested[key] is bool or not data._rested[key]:
 			validation_error = "if not key is String or data._rested[key] != true:"
 			return null
 	for key in data._slain:
-		if not _pair(key) or data._slain[key] != true:
+		if not _pair(key) or not data._slain[key] is bool or not data._slain[key]:
 			validation_error = "if not _pair(key) or data._slain[key] != true:"
 			return null
 	for key in data._shops:
@@ -103,7 +106,7 @@ static func restore(source, seed_value: int, codec) -> Run:
 			if not row is Dictionary or not row.get("sold") is bool or not row.get("price") is int or row.price < 0:
 				validation_error = "if not row is Dictionary or not row.get(\"sold\") is bool or not row.get(\"price\") is int or row.price < 0:"
 				return null
-			if row.get("kind") == "gear":
+			if row.get("kind") in ["gear"]:
 				row.item = codec.decode(row.get("item"))
 				if not row.item:
 					validation_error = "if not row.item:"
@@ -139,7 +142,7 @@ static func restore(source, seed_value: int, codec) -> Run:
 		if not drop.get("point") is Vector2 or not drop.get("room") is String or not drop.get("count") is int or drop.count < 1:
 			validation_error = "if not drop.get(\"point\") is Vector2 or not drop.get(\"room\") is String or not drop.get(\"count\") is int or drop.count < 1:"
 			return null
-		if drop.get("kind") == "gear":
+		if drop.get("kind") in ["gear"]:
 			drop.item = codec.decode(drop.get("item"))
 			if not drop.item:
 				validation_error = "if not drop.item:"

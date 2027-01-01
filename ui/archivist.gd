@@ -10,6 +10,7 @@ signal abandoned
 var service
 var content := VBoxContainer.new()
 var modal := PanelContainer.new()
+var at_home := false
 var in_run := false
 var notice := ""
 
@@ -57,6 +58,7 @@ func _button(parent, text: String, action: Callable) -> Button:
 
 
 func _page(title: String) -> VBoxContainer:
+	at_home = false
 	for child in content.get_children():
 		content.remove_child(child)
 		child.queue_free()
@@ -83,11 +85,24 @@ func _text(rows, text: String) -> void:
 	rows.add_child(label)
 
 
+func navigate_back() -> void:
+	if not at_home:
+		home()
+	elif in_run:
+		dismissed.emit()
+
+
 func home() -> void:
 	show()
 	var rows := _page("THE ARCHIVIST")
+	at_home = true
 	if notice != "":
 		_text(rows, notice)
+	if service.settlement_pending():
+		_text(rows, service.settlement_notice())
+		if service.can_retry_settlement():
+			_button(rows, "Try again", _save_result)
+		return
 	if not service._ready_to_save or not service.store.writable:
 		_text(rows, "Saving unavailable. Reopen after checking storage. Existing files are preserved.")
 		return
@@ -110,6 +125,12 @@ func home() -> void:
 	_button(tabs, "Bestiary", bestiary)
 	if in_run:
 		_button(tabs, "Back", dismissed.emit)
+
+
+func _save_result() -> void:
+	if service.save_profile():
+		notice = "The result of your run was saved."
+	home()
 
 
 func _confirm() -> void:

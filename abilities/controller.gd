@@ -173,10 +173,7 @@ func update(game, delta: float) -> void:
 		hits.clear()
 
 func _point(enemy: Dictionary, game) -> Vector2:
-	var lift := 0.0
-	if enemy.kind >= 4:
-		lift = enemy.brain.lift
-	return Vector2(enemy.x, enemy.get("floor_y", game.GROUND) - lift)
+	return EnemyKinds.feet(enemy, game.GROUND)
 
 func _hit(game, enemy: Dictionary, damage: int) -> void:
 	if enemy.hp <= 0:

@@ -26,6 +26,8 @@ func encode(item: Item) -> Dictionary:
 func decode(row) -> Item:
 	if not row is Dictionary or not row.get("id") is String or row.id.is_empty():
 		return null
+	if not (row.get("family") is String or row.get("family") is StringName):
+		return null
 	if ids.has(row.id) or not row.get("tier") is int or row.tier < 0 or row.tier > 4:
 		return null
 	var item: Item = Arsenal.by_id(Loot.catalog,StringName(row.get("family","")))

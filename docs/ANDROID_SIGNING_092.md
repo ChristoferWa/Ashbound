@@ -2,7 +2,7 @@
 
 Every Android build is signed with one permanent key held in GitHub Actions secrets. The build fails unless the APK carries the one certificate the owner has approved in Git.
 
-**Status: implemented, not activated.** No permanent key exists yet and `tools/android/signing_certificate.sha256` says `UNAPPROVED`. Until the [owner setup](#owner-setup) is finished, every run of the Android workflow stops at "Sign and verify APK" and publishes no APK. Finish the setup before merging to keep `main` green.
+**Status on the signing branch:** The owner approved the pinned certificate for ASHBOUND 0.9.2 (14). Only feature/android-signing-092 has environment access. Before promoting to any other branch, review its workflow and explicitly authorize that branch in android-signing. Remove temporary access after promotion.
 
 ## What was wrong
 
@@ -197,7 +197,6 @@ Run on 31 December 2026 in a Linux container with Godot 4.5.1.stable, Java 17.0.
 
 ## Not verified
 
-- **The GitHub Actions run itself.** The changed workflow has not run on GitHub, and no real secrets exist.
 - **A physical phone**, the arm64 APK on any device, and manufacturer-specific `run-as` behaviour.
 - **The game screen on the emulator.** Its software graphics could not link Godot's shaders, so the results above rely on files and package data, not on seeing the game.
 - **A real AAB.** `jarsigner` with this keystore type was tried on a placeholder archive only, and gave the expected certificate.

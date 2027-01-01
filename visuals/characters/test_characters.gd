@@ -84,15 +84,23 @@ func run() -> void:
 	quit(int(failures > 0))
 
 func _campaign_adapter() -> void:
+	var router = preload("res://release/router.gd").new()
 	for id in IDS:
 		var game = preload("res://main.tscn").instantiate()
-		var original = game.get_node("PlayerVisual")
-		var view: Controller = load("res://visuals/characters/%s.tscn" % id).instantiate()
-		original.replace_by(view)
-		original.free()
+		var old = game.get_node("PlayerVisual")
+		var carry = old.get_node("Facing/Carry")
+		var blade = old.get_node("Facing/WeaponVisual")
+		router._replace_visual(game, id)
+		check(not is_instance_valid(old) and not is_instance_valid(carry)
+			and not is_instance_valid(blade), "retired rig")
+		var view: Controller = game.get_node("PlayerVisual")
+		router._replace_visual(game, id)
 		root.add_child(game)
+		router._replace_visual(game, id)
+		check(view.get_child_count() == 1 and view.get_node("Facing/WeaponVisual") == view.weapon_visual, "single equipment rig")
 		game.set_physics_process(false)
 		check(game.player_visual == view and view.character_id == id, "campaign " + id)
+		_check_equipment(game, view)
 		var hp: int = game.hp
 		var feet: Vector2 = game.hero
 		game.velocity.y = -10
@@ -119,3 +127,27 @@ func _campaign_adapter() -> void:
 		check(view.body.animation == &"parry", "perfect parry")
 		check(game.hp == hp and game.hero == feet, "visuals leave actor unchanged")
 		game.free()
+	router.free()
+
+func _check_equipment(game, view: Controller) -> void:
+	const Loot = preload("res://items/loot.gd")
+	const Arsenal = preload("res://arsenal/catalog.gd")
+	var pose = view.weapon_visual
+	var guard = pose.guard_sprite
+	for tier in [0, 4, 2, 1, 3, 0]:
+		var weapon = Loot.make_item(Loot.catalog[tier + 1], tier, true)
+		var shield = Loot.make_item(Arsenal.EXTRA[6 + tier % 3], tier, true)
+		var drop = {"item": weapon, "x": game.hero.x, "rarity": tier, "weapon": tier + 1}
+		game.drops.append(drop)
+		game.equip_drop(drop)
+		check(game.gear.current(0) == weapon and not game.drops.has(drop), "pickup")
+		game.gear.equip(shield)
+		view.sync_from_game(game)
+		check(pose.is_visible_in_tree() and pose.weapon == tier + 1 and pose.tier == tier,
+			"equipped weapon and rarity")
+		check(guard.is_visible_in_tree() and pose.shield == 2 + tier % 3
+			and guard.position == pose.offhand, "equipped shield at wrist")
+		check((pose.material != null) == (tier > 0) and (guard.material != null) == (tier > 0),
+			"active rarity finishes")
+		check(pose.get_child_count() == 1 and guard.get_parent() == pose,
+			"one shield and no legacy accents")

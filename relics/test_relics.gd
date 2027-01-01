@@ -64,7 +64,11 @@ func profile() -> void:
 	service.sync_progression(BOTH)
 	check(not service.valid_loadout(["iron_oath", "iron_oath"]), "duplicate")
 	check(not service.valid_loadout(Service.DATA.keys().slice(0, 3)), "hard cap")
-	check(not service.import_state({"version": 1, "owned": ["no"]}), "bad profile")
+	check(not service.import_state({"version": 1, "owned": [7]}), "bad profile")
+	var future := Service.new()
+	check(future.import_state({"version": 1, "owned": ["no"]}), "retired relic kept")
+	check(not future.owns("no") and future.inactive() == ["no"] and not future.unlock("no", pay), "retired relic inactive")
+	check(future.export_state().owned == ["no"], "retired relic round trip")
 	var ids := ["iron_oath"]
 	start(ids)
 	ids.clear()
