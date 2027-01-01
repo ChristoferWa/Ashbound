@@ -56,7 +56,8 @@ Treat `checkpoint` as read-only. The sample host handles the following calls.
 
 | Call | When to use |
 |---|---|
-| `load_profile()` | Before enabling play. A missing directory starts fresh. An unusable run is quarantined and the profile still loads. Only an unusable profile disables writes. |
+| `load_profile()` | Before enabling play. A missing directory starts fresh. An unusable run is quarantined and the profile still loads. An unusable profile disables writes, and so does a file that cannot be read at the moment. Signals are sent when the load is over. |
+| `can_retry_load()` | After `load_profile()` returned false. True: a file could not be read and nothing was changed. Say so and offer to call `load_profile()` again, not from inside a signal. |
 | `save_profile()` | After profile purchases, unlocks, relic changes or achievement grants. The service also handles application pause. |
 | `begin_run(host)` | After new-run initialization. Refuses an existing checkpoint. |
 | `capture_checkpoint(host, reward)` | After room entry, clear or a cleared-room transaction. Rejects partial kills, history rollback and dead hosts. The optional `reward` credits what the room paid, inside the commit. Never credit rewards outside these calls. |
@@ -131,7 +132,9 @@ This detects corruption and does not provide tamper resistance.
    is committed even if the process stops immediately afterward.
 2. Mirror the committed generation to `save.bak` while the journal is
    intact, then rename the journal over `save` in the same directory.
-3. At startup read all candidates without changing any file. A candidate counts
+3. At startup read all candidates without changing any file. If one exists but
+   cannot be read, or the folder cannot be listed, stop: it may be the newest.
+   Nothing is written until a later load has read it. A candidate counts
    only if the envelope, the profile **and** the progression and relic services
    accept it, every paid relic is owned, and it has kept every purchase and
    receipt of the older candidates. Select the highest such generation, then
@@ -171,6 +174,9 @@ never deletes them. It only reads generations, ended runs and quarantine
 reasons from them. Do not delete `save.refused.*` before the next save. They must be stored before the save itself is replaced. If
 that fails, `commit` returns false and the original save stays in place.
 Repeating the same load reuses the same file.
+
+A save may have two lists of kept files beside `version`. `superseded` are files it came
+after although their numbers are higher. `unread` are the same, but could not be read yet.
 
 ### Run quarantine
 
@@ -262,11 +268,12 @@ timeout 120 godot --headless -s persistence/test_recovery.gd
 timeout 120 godot --headless -s persistence/test_permanence.gd
 timeout 180 godot --headless -s persistence/test_transactions.gd
 timeout 180 godot --headless -s persistence/test_continuity.gd
+timeout 180 godot --headless -s persistence/test_unreadable.gd
 ```
 
-The last five also open the release scene on `user://ashbound/`. If the
-directory exists, `test_integrity.gd` skips that case and the other four
-fail. Set `XDG_DATA_HOME` to an empty directory first. Script errors in its output are failures too.
+The last six also open the release scene on `user://ashbound/`. If the
+directory exists, `test_integrity.gd` skips that case and the other five
+fail. As root `test_unreadable.gd` skips the cases with file permissions and says so. Set `XDG_DATA_HOME` to an empty directory first. Script errors in its output are failures too.
 
 For Android QA, background and force-stop during combat, after buying,
 at a route fork and during results. Confirm the entry snapshot, sold flags,

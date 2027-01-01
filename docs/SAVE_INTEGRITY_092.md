@@ -1,7 +1,8 @@
 # Save Integrity 0.9.2
 
-Correction of the findings in four independent reviews of PR #31 (all: no go). The
-first covered `588b153`, the second `1505694`, the third `120127b`, the fourth `345d55a`.
+Correction of the findings in five independent reviews of PR #31 (all: no go). The
+first covered `588b153`, the second `1505694`, the third `120127b`, the fourth `345d55a`,
+the fifth `8129a16`.
 How saving works in general is described in `persistence/README.md`.
 
 ## Scope
@@ -55,8 +56,10 @@ the original file byte for byte. No quarantine file is created.
 
 ## Loading and recovery
 
-1. `Store.find_best` reads `save`, `save.pending` and `save.bak`. It writes nothing.
-   One copy in an unknown newer format stops the load.
+1. `Store.find_best` reads `save`, `save.pending`, `save.bak` and the list of files, once.
+   It writes nothing. Everything below is decided from what it saw then. If any of that
+   could not be read the load stops, see "Files that cannot be read". One copy in an
+   unknown newer format stops it too.
 2. A copy counts only if it can be migrated, has a valid profile, is accepted by
    `can_restore_profile` of both services, and owns every relic it has paid for. The
    answer depends on the copy alone, never on the account in memory.
@@ -81,6 +84,35 @@ the original file byte for byte. No quarantine file is created.
 
 A provider without `can_restore_profile` can only be asked by restoring it. It is
 restored before step 7 and put back if that step fails.
+
+### Files that cannot be read
+
+| What a look at a file shows | How it is known | What follows |
+|---|---|---|
+| Missing | Opening fails with "file not found", and the folder does not list it. Or a folder has its name | Normal. Without any file this is a new player |
+| Damaged | Read from beginning to end, twice, and the digest or the content is wrong both times | Counts as no copy. May be replaced |
+| Intact | The digest is right | Judged as above |
+| Unreadable | Everything else: access denied, a short read, a read error, a folder that cannot be listed or that does not agree with the files | Nothing is decided and nothing is changed |
+
+`FileAccess.file_exists` is not used for this. In Godot 4.5.1 it says no for a file that is
+there when the folder refuses access, and `DirAccess.get_files_at` gives an empty list for
+a folder that cannot be listed. The error of the attempt to open tells them apart.
+
+Each file gets three tries. If one of the three copies is still unreadable, `load_profile`
+returns false with `can_retry_load()`. Nothing can be saved, bought, started or continued
+then, and an application pause writes nothing. The services keep the state they had. The
+release says "Save not read" and offers **Try again**. Starting a run tries again as well.
+Nothing has to be deleted, and as nothing was written, the newest save wins when it is back.
+
+Kept files matter only if they can tell that the run in the loaded save has ended: those
+in `save.refused.*` and `run-quarantine.*` that the save did not come after.
+
+| | Example | With a run in the save | Without |
+|---|---|---|---|
+| A | It is history: a lower number, or named in `superseded` | Not opened | Not opened |
+| B | It has a later proof that the run ended | The run is quarantined | No effect |
+| C | It cannot be read yet | The load stops, as above | The game goes on |
+| D | It is damaged | Proves nothing, the run goes on | No effect |
 
 ### Stops during recovery
 
@@ -157,6 +189,12 @@ While the ledger is ahead of the disk, its `changed` signal and the `warning` of
 service wait. They are sent when the transaction is over and the service is up to date,
 so a listener may save at once. A refused transaction sends no `changed`.
 
+The same holds for a whole `load_profile`, with `quarantine_finished`. A listener sees the
+account as it is after the load, once. A failed load only sends its reason. If a listener
+loads again it gets the result of the load it is told about, so a retry has to wait until
+the signal is over. A service that calls `save_profile`, `load_profile` or an application
+pause from inside a load or a commit is refused.
+
 ### Designs and ore
 
 Ore belongs to the run, a design to the player. The blacksmith takes the ore in the run
@@ -206,6 +244,13 @@ Named files are history: they prove nothing, are not counted, and cannot win lat
 another build could read them. Renumbering alone only names what was history before, so
 evidence that a run has ended survives a stop there. Ordinary saves have no such
 field. The format is still 3, and a save without the field works as before.
+
+A file is only named in `superseded` when its content has been read, whole or damaged, or
+when it is a kind that is never evidence. One that could not be read (C, without a run) is
+named in `unread` instead. That is safe because a run that starts later cannot have
+ended in a file that was there before. When the file can be read again it moves to
+`superseded`. Without the name it would come back as "newer", and every new run would
+be lost as in R3-B1.
 
 ## Findings of the first review
 
@@ -457,11 +502,49 @@ output. The tests are in `persistence/test_continuity.gd`.
   reads, so the older copy wins. Alone, the save loads and the original is kept. [rosters]
 - **Signals at a refused checkpoint:** the code was right, the test was missing. [signals]
 
+## Findings of the fifth review
+
+All were reproduced on `8129a16` with the 26 scripts of the review, with the same output.
+The tests are in `persistence/test_unreadable.gd`.
+
+### R4-B1 – a confirmed victory was overwritten
+
+- **Cause:** a file that could not be opened counted as no copy. The older save was
+  loaded, and the next pause wrote over the journal that had the victory. Also on main.
+- **Correction:** "Files that cannot be read".
+- **Tests:** [copies] newest copy × hidden copy × state of the others × five ways to fail ×
+  three times to come back × four numbers, each with every action of a player and three
+  restarts. [states], [answers]. With real permissions: [permissions], and [game], which
+  beats the last boss through the release router
+
+### R4-B2 – `superseded` hid the proof that a run had ended
+
+- **Cause:** a kept file that could not be read was skipped in silence. With an ordinary
+  number the next save passed it, with an extreme one its name went into `superseded`.
+- **Correction:** the four kinds A–D, and `unread`.
+- **Tests:** [evidence_files], [evidence_stops] stopped at each write on the way from the
+  copy to the kept file, then hidden. [without_run] the other direction, as in R3-B1
+- **Two payouts on one balance:** not possible in any case we found. The first payout is in
+  the file this build cannot use, and its balance is never merged. A balance that has
+  the payout also has its receipt in the ledger, and the ledger refuses the same
+  event twice. What the bug did was to give the run back.
+
+### R4-M1 – a listener could save in the middle of a load
+
+- **Cause:** `warning` was sent before the run was installed.
+- **Correction:** see "Listeners". [listening], [callbacks]
+
+Found on the way: the three copies were read twice during one load, so a file that came
+or went in between could be judged from one look and used from the other.
+
 ## Test results
 
 Godot 4.5.1.stable.official.f62fdbde1, headless, a new `XDG_DATA_HOME` per script.
-47 of 47 scripts pass, without script or parse errors.
+48 of 48 scripts pass, without script or parse errors. They ran without the right to
+pass over file permissions. As root the permission cases in `test_unreadable.gd` cannot work,
+and print `SKIPPED`.
 
+- `test_unreadable.gd`: 68026 checks, 0 failures.
 - `test_continuity.gd`: 36509 checks, 0 failures.
 - `test_transactions.gd`: 44068 checks, 0 failures.
 - `test_permanence.gd`: 30753 checks, 0 failures. It was 29763 on `120127b`: renumbering
@@ -506,6 +589,27 @@ Twelve safeguards were removed one at a time, by hand. Each time the case for it
 `last_stops` and `extreme_stops` pass on `120127b` too: a killed process was handled there,
 ordinary errors were not. `last_faults` stops early on `120127b`, because that code keeps
 no original for a missing roster.
+
+| Case in `test_unreadable.gd` | Checks | Failures now | Failures on `8129a16` |
+|---|---|---|---|
+| copies | 34888 | 0 | 1248 of 34492 |
+| states | 346 | 0 | 4 |
+| evidence_files | 4792 | 0 | 434 of 4684 |
+| evidence_stops | 20832 | 0 | 130 |
+| without_run | 4957 | 0 | 154 |
+| answers | 141 | 0 | 35 |
+| listening | 1579 | 0 | 43 |
+| callbacks | 243 | 0 | 18 |
+| permissions | 144 | 0 | 48 |
+| game | 104 | 0 | 37 |
+
+34 safeguards of the fifth correction were removed one at
+a time, and the 55 of the earlier ones again. Those that survived the first
+rounds were gaps in the tests and got cases, or a guard that existed twice and was
+removed. Two of the 89 still survive, and neither is a gap. Treating an unreadable
+copy as missing is stopped by the comparison with the folder: without both, 37 checks
+fail. Sending a warning before the state is updated no longer matters, since warnings
+wait until the commit is over.
 
 | Case in `test_continuity.gd` | Checks | Failures now | Failures on `345d55a` |
 |---|---|---|---|
@@ -564,6 +668,7 @@ history, health, gold, relics and 193 shards.
 | `persistence/test_recovery.gd` | new | pass | – → 0 |
 | `persistence/test_permanence.gd` | – | new, pass | – → 0 |
 | `persistence/test_transactions.gd` | – | new, pass | – → 0 |
+| `persistence/test_unreadable.gd` | – | new, pass | – → 0 |
 | `persistence/test_save.gd` | pass | pass | 0 → 0 |
 | `progression/test_progression.gd` | pass | pass | 0 → 0 |
 | `release/test_departure.gd` | pass | pass | 0 → 0 |
@@ -590,6 +695,8 @@ history, health, gold, relics and 193 shards.
 retained.", from the case where Continue has to fail. `test_permanence.gd` prints "Write
 failed. Reload before retrying." for the settlements it blocks. `test_transactions.gd`
 prints the warnings of the storage errors it causes.
+`test_unreadable.gd` has one line with `ERROR: Could not create directory`, from the engine. The
+case needs a folder that cannot be made.
 
 ## Leaked resources
 
@@ -616,6 +723,7 @@ Simulated on Linux, headless:
 - A full disk (256 KiB tmpfs, run by hand, not in the suite) during quarantine,
   recovery and an ordinary commit. The existing files stayed identical.
 - Application pause (`test_save.gd`, `test_campaign.gd`).
+- Files and folders that refuse access, with the real permissions of Linux.
 
 **No Android device or emulator was used.** Still to be done by hand on a device:
 
@@ -624,6 +732,8 @@ Simulated on Linux, headless:
 3. Send the app to the background in the same places.
 4. Fill the storage, start with an unusable run, read the notice, free space, retry.
 5. Restart the device shortly after a save.
+6. If the device is rooted or an emulator: take the read permission from `save.pending` or
+   the folder, start, read the notice, give it back and choose Try again.
 
 ## Known limits
 
@@ -637,6 +747,15 @@ Simulated on Linux, headless:
   `run-quarantine.*`.
 - A player who used a generic reward called `victory` in such a build gets that amount, not
   the one of the campaign, when the run is won. No release has used that name.
+- A file that can **never** be read again, for example on a broken part of the storage,
+  keeps the save closed if it is one of the three copies, or a kept file that may end the
+  run in the save. Nothing can tell whether it is newer, so the game does not choose. The
+  player can only try again, or move the file away by hand. A file that can be read and is
+  damaged does not do this.
+- If all copies are really damaged the save stays closed, as before.
+- A file in an intact state whose storage returns the same wrong bytes twice counts as damaged.
+- A read that ends early with an error was not provoked in a test, only a file that is
+  longer than its length. Both take the same way in the code.
 - `UNKNOWN` is settled by a reload. Until then the player can only restart.
 - If the first save of a damaged profile is the only copy, lost characters and statistics
   cannot be restored. The original is in `save.account.*`.
