@@ -93,6 +93,7 @@ func show_refuge() -> void:
 	current.ability_picker.set_character(_selected_character())
 	_replace_visual(current, _selected_character())
 	current.start_run_requested.connect(_request_new)
+	current.replace_requested.connect(_replace_run)
 	current.resume_run_requested.connect(_request_resume)
 	current.training_requested.connect(open_training, CONNECT_DEFERRED)
 	add_child(current)
@@ -113,12 +114,27 @@ func _request_new() -> void:
 	if not adapter.available or _finish_run():
 		return
 	if saves.has_checkpoint():
-		current.show_panel("Continue your saved run first.")
+		current.confirm_replacement(saves.checkpoint.run_id)
 		return
 	if not saves.finish_quarantine():
 		current.show_panel("Free up storage first. Nothing was changed.")
 		return
 	_open_campaign.call_deferred(false)
+
+func _replace_run(run_id: String) -> void:
+	if not adapter.available or _finish_run():
+		return
+	if not saves.has_checkpoint() or saves.checkpoint.run_id != run_id:
+		current.refresh()
+		current.show_panel("Saved run changed. Choose again.")
+		return
+	adapter.confirm_abandon = false
+	if not saves.finish_quarantine() or not saves.clear_checkpoint():
+		current.refresh()
+		current.show_panel("Could not save. No new run started.")
+		return
+	current.refresh()
+	_request_new()
 
 func _request_resume() -> void:
 	if adapter.available and _finish_run():

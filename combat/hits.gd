@@ -57,4 +57,4 @@ static func resolve(game, reach: float, base_damage: int, slam: bool, height := 
 		game.shake = 5 if damage >= 30 else 3
 		game.freeze = .055 if damage >= 30 else .025
 		if enemy.hp <= 0 and not enemy.has("summoner"):
-			game.spawn_drop(enemy.x)
+			preload("res://items/drop_location.gd").spawn(game, enemy)

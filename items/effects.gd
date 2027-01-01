@@ -111,7 +111,7 @@ func on_kill(game, enemy: Dictionary, drop_handled := false, allow_procs := true
 		return
 	enemy.rewarded = true
 	if not drop_handled:
-		game.spawn_drop(enemy.x)
+		preload("res://items/drop_location.gd").spawn(game, enemy)
 	if not allow_procs:
 		return
 	var active = game.gear.active_effects()

@@ -1,5 +1,6 @@
 extends "res://main.gd"
 
+signal replace_requested(run_id: String)
 signal start_run_requested
 signal training_requested
 signal resume_run_requested
@@ -11,6 +12,7 @@ const Hall = preload("res://hub/hall.gd")
 var ability_picker
 var service
 var active := ""
+var _replace_id := ""
 var state: Dictionary
 var guarding := false
 
@@ -104,7 +106,21 @@ func talk() -> void:
 	refresh()
 	show_panel("")
 
+func confirm_replacement(run_id: String) -> void:
+	_replace_id = run_id
+	active = "replace"
+	show_panel("")
+
 func show_panel(message: String) -> void:
+	if active == "replace":
+		# Keep the destructive choice away from the original Start button.
+		var choices := [
+			{"id":"warning", "title":"If you abandon", "detail":"This run is lost", "enabled":false},
+			{"id":"cancel", "title":"Cancel", "detail":"Keep saved run", "enabled":true},
+			{"id":"replace", "title":"Abandon and start", "detail":"Lose run gear and gold", "enabled":true},
+		]
+		$Interface/Panel.present("New run?", "Delete this run? Permanent progress stays.", choices, state, "")
+		return
 	if active == "characters":
 		var hint := "Finish the saved run to change characters" if state.has_save else "Choose a character for your next run"
 		$Interface/Panel.present("Characters", hint, state.characters.rows, state, message)
@@ -124,6 +140,12 @@ func show_panel(message: String) -> void:
 	$Interface/Panel.present(active.capitalize(), HINTS[IDS.find(active)], rows, state, message)
 
 func select(id: String) -> void:
+	if active == "replace":
+		var previous := _replace_id
+		close_panel()
+		if id == "replace" and not previous.is_empty():
+			replace_requested.emit(previous)
+		return
 	if id == "training" and active in ["blacksmith","gatekeeper"]:
 		training_requested.emit()
 		return
@@ -149,7 +171,8 @@ func select(id: String) -> void:
 	show_panel(message)
 
 func close_panel() -> void:
-	if active == "characters":
+	if active in ["characters", "replace"]:
+		_replace_id = ""
 		active = "gatekeeper"
 		show_panel("")
 		return

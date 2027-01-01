@@ -30,7 +30,10 @@ static func capture(host, run_id: String, stats: Dictionary, temporary: Dictiona
 	for item in host.gear.carried():
 		data.inventory.append(codec.encode(item))
 	for drop in host.drops:
-		data.drops.append({"x": float(drop.x), "item": codec.encode(drop.item)})
+		var row := {"x": float(drop.x), "item": codec.encode(drop.item)}
+		if drop.has("y"):
+			row.y = float(drop.y)
+		data.drops.append(row)
 	if host.get("ability") and host.ability.locked:
 		data.ability = host.ability.serialize()
 	data.economy = Economy.capture(host.field.run, codec)
@@ -116,6 +119,12 @@ static func prepare(data) -> Dictionary:
 			return {}
 		drops.append({"x": row.x, "item": item, "rarity": item.rarity,
 			"weapon": maxi(0, host_weapon_index(item))})
+		# Older checkpoints only recorded x and always drew gear on the floor.
+		if row.has("y"):
+			if not row.y is float or not is_finite(row.y):
+				validation_error = "drop height"
+				return {}
+			drops.back()["y"] = row.y
 	var economy := Economy.restore(data.get("economy"), data.seed, codec)
 	if not economy:
 		validation_error = "economy: " + Economy.validation_error

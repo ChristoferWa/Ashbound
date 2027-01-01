@@ -315,7 +315,8 @@ func _draw() -> void:
 	traversal.paint(self, camera_x)
 	for drop in drops:
 		var x: float = drop.x-camera_x
-		draw_line(Vector2(x-8,292),Vector2(x+8,270),Color("#8fe5ac") if drop.rarity else Color("#d5d9de"),4)
+		var y: float = drop.get("y", GROUND)
+		draw_line(Vector2(x-8,y-8),Vector2(x+8,y-30),Color("#8fe5ac") if drop.rarity else Color("#d5d9de"),4)
 	for shot in arrows:
 		var p: Vector2 = shot.p-Vector2(camera_x,0)
 		draw_line(p,p-Vector2(signf(shot.v)*15,0),Color("#e4b56b"),3)
