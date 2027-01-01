@@ -125,6 +125,10 @@ func _new_run() -> void:
 
 func _continue() -> void:
 	if external_save:
+		# Designs bought after the checkpoint are undone together with their ore.
+		var saved: Dictionary = progression.duplicate(true)
+		saved["discoveries"] = saves.known_designs()
+		set_progression(saved)
 		relic_service.sync_progression(progression)
 	if saves.restore_checkpoint(self, saves.checkpoint):
 		character.bind(saves.profile)

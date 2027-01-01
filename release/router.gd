@@ -124,9 +124,7 @@ func _open_campaign(resume_run: bool) -> void:
 
 
 func _discover(snapshot: Dictionary) -> void:
-	saves.profile.arsenal_discoveries = snapshot.get("discoveries",[])
-	if not saves.save_profile():
-		adapter.available = false
+	saves.discover(snapshot.get("discoveries",[]))
 
 func open_training() -> void:
 	if not is_instance_valid(current) or not current.has_signal("training_requested"):

@@ -35,6 +35,12 @@ var recovery_notice := ""
 # stats. Until it is, nothing else may be saved.
 var _settlement := {}
 var _settling := false
+# Designs bought since the last checkpoint. The ore for them is only spent in the
+# run so far, so both are saved by the same commit, or both are undone.
+var _discovered := []
+# While the ledger is ahead of the disk nobody is told anything.
+var _holding := 0
+var _held := []
 # What the last load found odd but could handle. For logs and tests.
 var diagnostics := PackedStringArray()
 
@@ -187,7 +193,7 @@ func _keeps(copy: Dictionary, earlier: Dictionary) -> bool:
 	for key in ["settled", "claims"]:
 		if not _same_entries(a.get(key, {}), b.get(key, {})):
 			return false
-	if not _names(a, ["characters", "unlocked"]).has_all(_names(b, ["characters", "unlocked"]).keys()):
+	if not _unlocked(a).has_all(_unlocked(b).keys()):
 		return false
 	if b.get("arsenal_discoveries") is Array:
 		var known = a.get("arsenal_discoveries")
@@ -233,6 +239,17 @@ static func _counts_up(a: Dictionary, b: Dictionary) -> bool:
 		elif not a.has(key) and not b[key] is int:
 			return false
 	return true
+
+
+# Only what the character service would read: a list of texts.
+static func _unlocked(p: Dictionary) -> Dictionary:
+	var part = p.get("characters")
+	var result := {}
+	if part is Dictionary and part.get("unlocked") is Array:
+		for id in part.unlocked:
+			if id is String:
+				result[id] = true
+	return result
 
 
 static func _names(p: Dictionary, path: Array) -> Dictionary:
@@ -308,6 +325,7 @@ func load_profile() -> bool:
 	run_stats = Ledger.fresh()
 	quarantine_pending = false
 	_settlement = {}
+	_discovered = []
 	_ready_to_save = true
 	if store.newer.any(func(record): return record.generation > store.generation):
 		recovery_notice = "The newest save could not be used, so an older copy was loaded. Your latest progress may be missing. The newer file was kept."
@@ -392,16 +410,22 @@ func _run_blocker(run) -> String:
 
 
 func _won_and_paid(id: String) -> bool:
-	return _own_progression() and progression.claimed(id, "victory") > 0
+	return _own_progression() and progression.claimed(id, "victory") > 0 and not _claimed(profile, id, "victory")
+
+
+# claim_reward leaves a receipt here as well. Older builds let it use the names of
+# the endings, so an event with such a receipt does not prove that a run ended.
+static func _claimed(p: Dictionary, id: String, event: String) -> bool:
+	return p.get("claims") is Dictionary and p.claims.has(id + "/" + event)
 
 
 # Falling back to an older copy must not bring back a run that has ended since.
 # A copy we cannot open may still prove that. So does the file of a run that was
-# set aside for this reason, if the game stopped before the save dropped it. A
-# file from before the loaded save is history: that save knew better.
+# set aside for this reason, if the game stopped before the save dropped it. The
+# store leaves out files from before the loaded save: that save knew better.
 func _ended_later(id: String) -> bool:
 	for record in store.kept("run-quarantine"):
-		if record.generation >= store.generation and is_same(record.get("reason"), "already settled") and record.get("run") is Dictionary and is_same(record.run.get("run_id"), id):
+		if is_same(record.get("reason"), "already settled") and record.get("run") is Dictionary and is_same(record.run.get("run_id"), id):
 			return true
 	for record in store.newer:
 		var p = record.get("profile")
@@ -409,7 +433,7 @@ func _ended_later(id: String) -> bool:
 		if receipts is Dictionary and receipts.has(id):
 			return true
 		if p is Dictionary and p.get("progression") is Dictionary and _names(p, ["progression", "claims"]).get(id) is Dictionary \
-				and p.progression.claims[id].has("victory"):
+				and p.progression.claims[id].has("victory") and not _claimed(p, id, "victory"):
 			return true
 		# What follows is only a conclusion from the order of the copies.
 		if record.generation <= store.generation or record.generation >= Store.MAX_GENERATION:
@@ -445,7 +469,8 @@ func _check_account(original: Dictionary, loaded: Dictionary) -> void:
 	if not migrated and not progression.has_ledger(loaded.progression):
 		_note("The purchase history is missing. The balance was kept.")
 		store.preserve("save.account")
-	if not migrated and not (original.profile.get("characters") is Dictionary and original.profile.get("statistics") is Dictionary):
+	var roster = original.profile.get("characters")
+	if not migrated and not (roster is Dictionary and roster.get("unlocked") is Array and original.profile.get("statistics") is Dictionary):
 		_note("Characters or lifetime statistics are missing.")
 		store.preserve("save.account")
 	var inside = loaded.progression.get("balance")
@@ -500,26 +525,44 @@ func _commit(p: Dictionary, run: Dictionary, sync_services := true) -> bool:
 	if run.is_empty() or not is_same(data.profile.get("unproven_slots"), run.get("run_id")):
 		data.profile.erase("unproven_slots")
 	if not _valid(data):
-		warning.emit("Invalid snapshot. Previous save retained." + (" (" + Checkpoint.validation_error + ")" if not Checkpoint.validation_error.is_empty() else ""))
+		_warn("Invalid snapshot. Previous save retained." + (" (" + Checkpoint.validation_error + ")" if not Checkpoint.validation_error.is_empty() else ""))
 		return false
 	# Never replace a good save with one the next start would refuse.
 	if sync_services and not _services_accept(data.profile):
-		warning.emit("Invalid account data. Previous save retained.")
+		_warn("Invalid account data. Previous save retained.")
 		return false
 	Characters.record_unlocks(data.profile)
 	var saved := store.commit(data)
-	if not store.message.is_empty():
-		warning.emit(store.message)
+	# A listener may save again at once, so everything is up to date first.
+	var set_aside := saved and quarantine_pending
 	if saved:
 		profile = data.profile
 		_committed = profile.duplicate(true)
 		checkpoint = data.run
-		if quarantine_pending:
-			quarantine_pending = false
+		quarantine_pending = false
+	if not store.message.is_empty():
+		_warn(store.message)
+	if saved:
+		if set_aside:
 			quarantine_notice = "Your saved run could not be continued (%s). It was set aside%s." % [_quarantine_reason, ", and your permanent progress is safe" if recovery_notice.is_empty() else ""]
-			warning.emit(quarantine_notice)
+			_warn(quarantine_notice)
 			quarantine_finished.emit(quarantine_notice)
 	return saved
+
+
+# The designs the campaign knows now. New ones were bought since the checkpoint.
+func discover(ids: Array) -> void:
+	_discovered = ids.filter(func(id): return id not in known_designs())
+
+
+func known_designs() -> Array:
+	var known = profile.get("arsenal_discoveries")
+	return known.duplicate() if known is Array else []
+
+
+func _add_discoveries(p: Dictionary) -> void:
+	if not _discovered.is_empty():
+		p["arsenal_discoveries"] = known_designs() + _discovered
 
 
 # Record only the cast cost. Never promote live combat to a room checkpoint.
@@ -564,6 +607,7 @@ func begin_run(host) -> bool:
 	var p := profile.duplicate(true)
 	p.statistics.total_runs += 1
 	run_stats = Ledger.fresh()
+	_discovered = []
 	return _capture(host, id, p)
 
 
@@ -575,12 +619,12 @@ func capture_checkpoint(host, reward := Callable()) -> bool:
 			reward.call()
 		return _capture_checkpoint(host)
 	var before: Dictionary = progression.serialize_profile()
-	var blocked: bool = _hush(true)
+	var blocked := _hush()
 	reward.call()
 	var saved := _capture_checkpoint(host)
 	if not saved:
 		progression.restore_profile(before)
-	_hush(blocked, saved and progression.serialize_profile() != before)
+	_unhush(blocked, saved and progression.serialize_profile() != before)
 	return saved
 
 
@@ -588,13 +632,30 @@ func _can_undo() -> bool:
 	return progression != null and progression.serialize_profile().has("balance")
 
 
-# Holds back the signals of the ledger while it is ahead of the disk.
-func _hush(block: bool, changed := false) -> bool:
+# Between these two the ledger may be ahead of the disk. A listener that saves
+# there would save rewards without the rest of the transaction, so the signals
+# of the ledger and our own warnings wait until it is over.
+func _hush() -> bool:
 	var before: bool = progression.is_blocking_signals()
-	progression.set_block_signals(block)
-	if changed and not block and progression.has_signal("changed"):
-		progression.emit_signal("changed")
+	progression.set_block_signals(true)
+	_holding += 1
 	return before
+
+
+func _unhush(before: bool, changed: bool) -> void:
+	progression.set_block_signals(before)
+	_holding -= 1
+	if changed and not before and progression.has_signal("changed"):
+		progression.emit_signal("changed")
+	while _holding == 0 and not _held.is_empty():
+		warning.emit(_held.pop_front())
+
+
+func _warn(text: String) -> void:
+	if _holding > 0:
+		_held.append(text)
+	else:
+		warning.emit(text)
 
 
 func _capture_checkpoint(host) -> bool:
@@ -642,7 +703,11 @@ func _capture(host, id: String, p: Dictionary) -> bool:
 		elif states[site.id] == "claimed" and site.kind != 6:
 			stats.trials_won = stats.get("trials_won", 0) + 1
 	var temporary: Dictionary = relics.serialize_run() if relics else checkpoint.get("relics", {})
-	return _commit(permanent, Checkpoint.capture(host, id, run_stats, temporary))
+	_add_discoveries(permanent)
+	var saved := _commit(permanent, Checkpoint.capture(host, id, run_stats, temporary))
+	if saved:
+		_discovered = []
+	return saved
 
 
 func restore_checkpoint(host, data: Dictionary) -> bool:
@@ -663,6 +728,7 @@ func restore_checkpoint(host, data: Dictionary) -> bool:
 			relics.end_run()
 		return false
 	run_stats = data.stats.duplicate(true)
+	_discovered = []
 	return true
 
 
@@ -684,12 +750,12 @@ func _pay(p: Dictionary, run: Dictionary, run_id: String, event_id: String, shar
 		warning.emit("This progression service cannot take rewards. Nothing was claimed.")
 		return false
 	var before: Dictionary = progression.serialize_profile()
-	var blocked: bool = _hush(true)
+	var blocked := _hush()
 	var saved: bool = progression.grant_reward(run_id, event_id, shards)
 	if saved and not _commit(p, run):
 		saved = false
 		progression.restore_profile(before)
-	_hush(blocked, saved)
+	_unhush(blocked, saved)
 	return saved
 
 
@@ -722,9 +788,9 @@ func settle(run_id: String, outcome: String, shards: int, reward := Callable()) 
 		return _finish_settlement() # The first outcome stands.
 	if outcome not in OUTCOMES or shards < 0 or (outcome == "abandon" and shards != 0):
 		return false
-	var undo := reward.is_valid() and _can_undo()
+	var undo := _can_undo()
 	var before: Dictionary = progression.serialize_profile() if undo else {}
-	var blocked: bool = _hush(true) if undo else false
+	var blocked := _hush() if undo else false
 	if reward.is_valid():
 		reward.call()
 	_settlement = {"run_id": run_id, "outcome": outcome, "shards": shards, "stats": run_stats.duplicate(true)}
@@ -736,8 +802,9 @@ func settle(run_id: String, outcome: String, shards: int, reward := Callable()) 
 		if undo:
 			progression.restore_profile(before)
 	if undo:
-		_hush(blocked, progression.serialize_profile() != before)
-	return saved
+		_unhush(blocked, progression.serialize_profile() != before)
+	# A listener may have finished it in the meantime.
+	return saved or profile.settled.get(run_id) == outcome
 
 
 # True while the result of a finished run is waiting to be saved.
@@ -761,18 +828,29 @@ func settlement_notice() -> String:
 
 
 func _finish_settlement() -> bool:
+	if _settling:
+		return false
 	var end := _settlement
 	var p := profile.duplicate(true)
 	p.settled[end.run_id] = end.outcome
+	_add_discoveries(p)
 	Ledger.merge(p.statistics, end.stats, end.outcome)
 	var shards: int = end.shards
-	if shards > 0 and progression and progression.has_method("claimed") and progression.claimed(end.run_id, end.outcome) == shards:
+	if _claimed(p, end.run_id, end.outcome):
+		shards = 0 # An older build paid it as an ordinary reward.
+	elif shards > 0 and progression and progression.has_method("claimed") and progression.claimed(end.run_id, end.outcome) == shards:
 		shards = 0
+	var undo := _can_undo()
+	var before: int = progression.serialize_profile().balance if undo else 0
+	var blocked := _hush() if undo else false
 	_settling = true
 	var saved := _pay(p, {}, end.run_id, end.outcome, shards)
 	_settling = false
 	if saved:
 		_settlement = {}
+		_discovered = []
+	if undo:
+		_unhush(blocked, progression.serialize_profile().balance != before)
 	return saved
 
 

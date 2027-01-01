@@ -28,6 +28,11 @@ var _newest := 0
 var _newest_low := 0
 # Bytes of the current save, as last loaded or committed.
 var _latest := PackedByteArray()
+# File name to generation of every kept file, on disk or staged.
+var _files := {}
+# Kept files the loaded save came after, although their numbers are higher.
+# After renumbering the numbers alone no longer tell, so each save names them.
+var _superseded := []
 
 
 func _init(directory: String) -> void:
@@ -74,6 +79,8 @@ func find_best(version: int, validate: Callable, keeps := Callable()) -> Diction
 	_newest = 0
 	_newest_low = 0
 	_latest = PackedByteArray()
+	_files.clear()
+	_superseded = []
 	_source = ""
 	_backup_stale = false
 	_staged.clear()
@@ -96,7 +103,6 @@ func find_best(version: int, validate: Callable, keeps := Callable()) -> Diction
 		if candidate.get("version") is int and candidate.version > version:
 			message = "Newer save format. Update Ashbound before continuing."
 			return {}
-		_count(candidate.generation)
 		if not validate.call(candidate):
 			refused.append(_body(path))
 			continue
@@ -106,6 +112,10 @@ func find_best(version: int, validate: Callable, keeps := Callable()) -> Diction
 		while at < usable.size() and usable[at][0].generation >= candidate.generation:
 			at += 1
 		usable.insert(at, [candidate, _body(path), name])
+	# A copy that another one came after is out, even if its number is higher.
+	usable = usable.filter(func(row):
+		var name := _kept_name("save.refused", row[1], row[0].generation)
+		return not usable.any(func(other): return name in _names_in(other[0])))
 	while usable.size() > 1 and keeps.is_valid() and not usable.slice(1).all(func(row): return keeps.call(usable[0][0], row[0])):
 		refused.append(usable.pop_front()[1])
 	if found and usable.is_empty():
@@ -118,10 +128,18 @@ func find_best(version: int, validate: Callable, keeps := Callable()) -> Diction
 		_latest = _original
 		_source = usable[0][2]
 		generation = best.generation
+		_superseded = _names_in(best)
+	for row in usable:
+		_count(row[0].generation)
 	# An intact copy at least as new as the winner holds progress we cannot use.
 	# Keep it before recovery reuses its path.
 	for body in refused:
 		var record: Dictionary = bytes_to_var(body)
+		var name := _kept_name("save.refused", body, record.generation)
+		if name in _superseded:
+			_files[name] = record.generation
+			continue
+		_count(record.generation)
 		if record.generation >= generation:
 			_stage("save.refused", body, record.generation)
 			newer.append(record)
@@ -152,6 +170,9 @@ func _read_kept(found: bool) -> void:
 		if parts.size() != 2 or not parts[1].get_slice(".", 0).is_valid_int():
 			continue
 		var number := parts[1].get_slice(".", 0).to_int()
+		_files[name] = number
+		if name in _superseded:
+			continue
 		_count(number)
 		if found and parts[0] == "save.refused" and number >= generation and not _staged.has(name):
 			var record := _read(root.path_join(name))
@@ -159,11 +180,24 @@ func _read_kept(found: bool) -> void:
 				newer.append(record)
 
 
-# Every intact kept file of one kind.
+static func _names_in(data: Dictionary) -> Array:
+	var names = data.get("superseded")
+	return names if names is Array else []
+
+
+# Names the kept files that data comes after, if its number does not show it.
+func _supersede(data: Dictionary, names: Array) -> void:
+	data.erase("superseded")
+	names = names.filter(func(name): return _files[name] >= data.generation)
+	if not names.is_empty():
+		data["superseded"] = names
+
+
+# Every intact kept file of one kind that the loaded save did not come after.
 func kept(prefix: String) -> Array:
 	var records := []
-	for name in DirAccess.get_files_at(root):
-		if name.begins_with(prefix + ".g"):
+	for name in _files:
+		if name.begins_with(prefix + ".g") and _files[name] >= generation and name not in _superseded:
 			var record := _read(root.path_join(name))
 			if not record.is_empty():
 				records.append(record)
@@ -222,11 +256,16 @@ func preserve(prefix: String, record := {}) -> void:
 		return
 	record = record.duplicate(true)
 	record.generation = generation
-	_staged[_kept_name(prefix, _original, generation)] = [var_to_bytes(record), generation]
+	_hold(_kept_name(prefix, _original, generation), var_to_bytes(record), generation)
 
 
 func _stage(prefix: String, body: PackedByteArray, number: int) -> void:
-	_staged[_kept_name(prefix, body, number)] = [body, number]
+	_hold(_kept_name(prefix, body, number), body, number)
+
+
+func _hold(name: String, body: PackedByteArray, number: int) -> void:
+	_staged[name] = [body, number]
+	_files[name] = number
 
 
 static func _kept_name(prefix: String, body: PackedByteArray, number: int) -> String:
@@ -248,6 +287,8 @@ func _flush_staged() -> bool:
 func _renumber(number: int) -> bool:
 	var data: Dictionary = bytes_to_var(_latest)
 	data.generation = number
+	# Only what was history already. Newer evidence stays newer until a commit.
+	_supersede(data, _files.keys().filter(func(name): return _files[name] < generation or name in _superseded))
 	var body := var_to_bytes(data)
 	for name in ["save.pending", "save.bak"]:
 		if not _write(name, body, number):
@@ -256,16 +297,18 @@ func _renumber(number: int) -> bool:
 		return false
 	generation = number
 	_latest = body
+	_superseded = _names_in(data)
 	_count(number)
 	return true
 
 
-# Removes a journal that could not be verified. False if it may still count.
+# Removes a journal that could not be verified. False if it may still count: a
+# file that cannot be read now may be readable at the next start.
 func _discard() -> bool:
 	var path := root.path_join("save.pending")
 	if FileAccess.file_exists(path):
 		_remove(path)
-	return _read(path).is_empty()
+	return not FileAccess.file_exists(path)
 
 
 func _remove(path: String) -> bool:
@@ -273,11 +316,13 @@ func _remove(path: String) -> bool:
 
 
 # True: this data is the save now, whatever happens next. False: it is not and
-# never will be, unless outcome is UNKNOWN. Then only a reload can tell.
+# never will be, unless outcome is UNKNOWN. Then only a reload can tell, and
+# outcome stays UNKNOWN until then.
 # The commit point is a complete, verified save.pending.
 func commit(data: Dictionary) -> bool:
-	outcome = FAILED
 	attempts += 1
+	if outcome != UNKNOWN or writable:
+		outcome = FAILED
 	if not writable:
 		return false
 	if not _flush_staged():
@@ -291,6 +336,7 @@ func commit(data: Dictionary) -> bool:
 			return false
 		next = _next()
 	data.generation = next
+	_supersede(data, _files.keys())
 	var body := var_to_bytes(data)
 	if body.is_empty() or body.size() + 32 > LIMIT:
 		message = "Save is too large."
@@ -307,6 +353,7 @@ func commit(data: Dictionary) -> bool:
 	var mirrored := _write("save.bak", body, next)
 	generation = next
 	_latest = body
+	_superseded = _names_in(data)
 	_count(next)
 	if not _promote():
 		message = "Saved to pending file. Reload before writing again."

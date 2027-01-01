@@ -4,6 +4,7 @@ const Catalog = preload("res://arsenal/catalog.gd")
 const Art = preload("res://arsenal/art.gd")
 var host
 var wallet := Label.new()
+var hint := Label.new()
 var rows: Array[Button] = []
 
 func mount(game, inventory: Control) -> void:
@@ -30,8 +31,6 @@ func mount(game, inventory: Control) -> void:
 	back.text = "  Inventory  "
 	back.custom_minimum_size.y = 44
 	back.pressed.connect(hide)
-	var hint := Label.new()
-	hint.text = "Discover a design to add it to future loot. Quality still depends on biome."
 	hint.add_theme_font_size_override("font_size", 14)
 	body.add_child(hint)
 	var grid := GridContainer.new()
@@ -58,6 +57,8 @@ func open() -> void:
 	show()
 	var ore: int = host.field.run.materials.get("ore", 0)
 	wallet.text = "BLACKSMITH     ·     %d ore" % ore
+	hint.text = "Discover a design to add it to future loot. Quality still depends on biome." if host.cleared() \
+		else "Saved when this room is cleared. If you quit before that, the ore returns."
 	for i in rows.size():
 		var item = Catalog.EXTRA[i]
 		var known := Catalog.unlocked(host.progression, item.visual_id)
