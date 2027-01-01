@@ -6,9 +6,21 @@ const LIMITS := {
 	"thunder": 3.0, "focus": 3.0, "guard": 3.0, "heal": 12.0, "echo": 2.0,
 }
 var selected: Array = []
+# Relics that left the catalog stay in _owned, inactive, until they return.
 var _owned := {}
+# Replaceable so tests can model future catalogs.
+var catalog: Dictionary = DATA
+# More than this can never be equipped, whatever was bought.
+const MAX_SLOTS := 2
 var _capacity := 0
+# Includes slots from retired upgrades. Only a run started with them may use it.
+var _run_capacity := 0
+# Slots the saved run itself proves, for a save that lost the purchase history.
+var run_slots := 0
+# Active relics. _equipped also names those retired since the run started, so
+# that the save keeps them. Only _loadout may decide an effect.
 var _loadout := []
+var _equipped := []
 var _running := false
 var _rng := RandomNumberGenerator.new()
 var _run := {}
@@ -18,19 +30,46 @@ func serialize_profile() -> Dictionary:
 	data.loadout = selected.duplicate()
 	return data
 
+func _payload(data: Dictionary) -> Dictionary:
+	return {"version":data.get("version",1),"owned":data.get("owned",[])}
+
+func can_restore_profile(data: Dictionary) -> bool:
+	return data.get("loadout",[]) is Array and _parse_owned(_payload(data)) != null
+
 func restore_profile(data: Dictionary) -> bool:
-	var payload := {"version":data.get("version",1),"owned":data.get("owned",[])}
-	if not import_state(payload):
+	if not can_restore_profile(data) or not import_state(_payload(data)):
 		return false
-	selected = data.get("loadout",[]).duplicate()
+	var picks: Array = data.get("loadout",[])
+	# A retired relic stays owned but cannot occupy a slot in the next run.
+	selected = []
+	for id in picks:
+		if id is String and owns(id) and id not in selected:
+			selected.append(id)
 	return true
 
 func serialize_run() -> Dictionary:
 	return checkpoint()
 
+# Checks everything first. A rejected payload leaves the current run alone.
 func restore_run(data: Dictionary) -> bool:
+	if _parse_run(data).is_empty() or _active(data.ids).size() > maxi(_run_capacity, run_slots):
+		return false
 	end_run()
 	return restore(data)
+
+# False when no number of synchronized slots could ever make restore_run work.
+func can_restore_run(data) -> bool:
+	return data is Dictionary and not _parse_run(data).is_empty()
+
+# Do the bought upgrades cover this run? bought(id) must also know retired ones.
+func run_fits(data: Dictionary, bought: Callable) -> bool:
+	return _active(data.ids).size() <= _slots(bought.call("relic_slot_1"), bought.call("relic_slot_2"))
+
+static func _slots(first: bool, second: bool) -> int:
+	return 0 if not first else (MAX_SLOTS if second else 1)
+
+func _active(ids: Array) -> Array:
+	return ids.filter(func(id): return owns(id))
 
 func running() -> bool:
 	return _running
@@ -39,25 +78,33 @@ func capacity() -> int:
 	return _capacity
 
 func owns(id: String) -> bool:
-	return _owned.has(id)
+	return catalog.has(id) and _owned.has(id)
+
+func inactive() -> Array:
+	return _owned.keys().filter(func(id): return not catalog.has(id))
 
 func loadout() -> Array:
 	return _loadout.duplicate()
 
+# Optional flags.retired lists bought upgrades that left the catalog. They add
+# no slot for new runs, but a retired prerequisite does not disable its successor.
 func sync_progression(flags: Dictionary) -> bool:
 	if _running:
 		return false
-	_capacity = 0
-	if flags.get("relic_slot_1") is bool and flags.relic_slot_1:
-		_capacity = 1
-		if flags.get("relic_slot_2") is bool and flags.relic_slot_2:
-			_capacity = 2
+	var first: bool = flags.get("relic_slot_1") is bool and flags.relic_slot_1
+	var second: bool = flags.get("relic_slot_2") is bool and flags.relic_slot_2
+	var retired: Array = flags.get("retired", [])
+	var had_first := first or "relic_slot_1" in retired
+	_capacity = _slots(had_first if second else first, second)
+	_run_capacity = _slots(had_first, second or "relic_slot_2" in retired)
+	if selected.size() > _capacity:
+		selected = selected.slice(0, _capacity)
 	return true
 
 func unlock(id: String, spend: Callable) -> bool:
-	if _running or not DATA.has(id) or owns(id) or not spend.is_valid():
+	if _running or not catalog.has(id) or owns(id) or not spend.is_valid():
 		return false
-	var paid = spend.call(DATA[id].cost)
+	var paid = spend.call(catalog[id].cost)
 	if not paid is bool or not paid:
 		return false
 	_owned[id] = true
@@ -67,15 +114,22 @@ func export_state() -> Dictionary:
 	return {"version": 1, "owned": _owned.keys()}
 
 func import_state(data: Dictionary) -> bool:
-	if _running or data.get("version") != 1 or not data.get("owned") is Array:
+	var next = _parse_owned(data)
+	if _running or next == null:
 		return false
-	var next := {}
-	for id in data.owned:
-		if not id is String or not DATA.has(id) or next.has(id):
-			return false
-		next[id] = true
 	_owned = next
 	return true
+
+# The owned set, or null if the payload is unusable.
+func _parse_owned(data: Dictionary):
+	if not (data.get("version") is int or data.get("version") is float) or data.version != 1 or not data.get("owned") is Array:
+		return null
+	var next := {}
+	for id in data.owned:
+		if not id is String or id.is_empty() or next.has(id):
+			return null
+		next[id] = true
+	return next
 
 func valid_loadout(ids: Array) -> bool:
 	if ids.size() > _capacity:
@@ -90,6 +144,7 @@ func begin_run(ids: Array, seed_value: int) -> bool:
 		return false
 	_running = true
 	_loadout = ids.duplicate()
+	_equipped = ids.duplicate()
 	_rng.seed = seed_value
 	_run = {
 		"timers": {}, "saved": false, "heals": 0, "coins": 0, "chests": [],
@@ -102,46 +157,61 @@ func begin_run(ids: Array, seed_value: int) -> bool:
 func end_run() -> void:
 	_running = false
 	_loadout.clear()
+	_equipped.clear()
 	_run.clear()
 
 func checkpoint() -> Dictionary:
 	if not _running:
 		return {}
 	# JSON numbers cannot represent every 64-bit RNG state.
-	return {"version": 1, "ids": loadout(), "rng": str(_rng.state), "run": _run.duplicate(true)}
+	return {"version": 1, "ids": _equipped.duplicate(), "rng": str(_rng.state), "run": _run.duplicate(true)}
 
 func _bounded(value, limit: float, whole := false) -> bool:
 	return (value is int or value is float) and value >= 0 and value <= limit and (not whole or value == floor(value))
 
-func restore(data: Dictionary) -> bool:
-	if _running or data.get("version") != 1 or not data.get("ids") is Array or not valid_loadout(data.ids):
-		return false
+# Returns the normalized run state, or nothing if any part is unusable.
+func _parse_run(data: Dictionary) -> Dictionary:
+	if not (data.get("version") is int or data.get("version") is float) or data.version != 1 or not data.get("ids") is Array or data.ids.size() > MAX_SLOTS:
+		return {}
+	for id in data.ids:
+		# A relic retired during the run is kept by name, see _equipped.
+		if not id is String or not _owned.has(id) or data.ids.count(id) != 1:
+			return {}
 	if not data.get("rng") is String or not data.rng.is_valid_int() or str(int(data.rng)) != data.rng:
-		return false
+		return {}
 	if not data.get("run") is Dictionary:
-		return false
+		return {}
 	var r: Dictionary = data.run.duplicate(true)
 	if r.size() != 10 or not r.get("timers") is Dictionary or r.timers.size() != LIMITS.size():
-		return false
+		return {}
 	for key in LIMITS:
 		if not _bounded(r.timers.get(key), LIMITS[key]):
-			return false
+			return {}
 	if not r.get("saved") is bool or not r.get("chests") is Array or r.chests.size() > 3:
-		return false
+		return {}
 	for chest in r.chests:
 		if not chest is String or chest.is_empty() or r.chests.count(chest) != 1:
-			return false
+			return {}
 	for key in ["mark", "slowed", "poisoned"]:
 		if not r.get(key) is String:
-			return false
+			return {}
 	for key in ["heals", "coins", "ticks"]:
 		if not _bounded(r.get(key), 9 if key == "coins" else 3, true):
-			return false
+			return {}
 		r[key] = int(r[key])
 	if not _bounded(r.get("next"), 1) or (r.ticks > 0 and r.poisoned.is_empty()):
+		return {}
+	return r
+
+func restore(data: Dictionary) -> bool:
+	if _running:
 		return false
-	if not begin_run(data.ids, 0):
+	var r := _parse_run(data)
+	if r.is_empty() or _active(data.ids).size() > maxi(_run_capacity, run_slots):
 		return false
+	_running = true
+	_equipped = data.ids.duplicate()
+	_loadout = _active(data.ids)
 	_run = r
 	_rng.state = int(data.rng)
 	return true
@@ -274,7 +344,7 @@ func tick(delta: float) -> Array:
 		return hits
 	for key in LIMITS:
 		_run.timers[key] = maxf(0, _run.timers[key] - delta)
-	if _run.ticks > 0:
+	if "venom_fang" in _loadout and _run.ticks > 0:
 		_run.next -= delta
 		while _run.next <= 0 and _run.ticks > 0:
 			hits.append(_secondary(_run.poisoned, 2, "poison"))

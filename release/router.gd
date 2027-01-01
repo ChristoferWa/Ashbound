@@ -9,6 +9,7 @@ var relics := Relics.new()
 var saves: Save
 var current: Node
 var adapter: Adapter
+var _dialog: AcceptDialog
 
 func _ready() -> void:
 	saves = Save.new()
@@ -19,6 +20,45 @@ func _ready() -> void:
 	adapter = Adapter.new(account,relics,saves)
 	adapter.available = loaded
 	show_refuge()
+	_announce_load()
+	saves.quarantine_finished.connect(_announce)
+
+func _announce_load() -> void:
+	if saves.can_retry_load():
+		_announce(saves.store.message, "Save not read")
+		_dialog.ok_button_text = "Try again"
+		_dialog.confirmed.connect(_retry_load, CONNECT_DEFERRED)
+		return
+	var notices := [saves.recovery_notice, saves.quarantine_notice].filter(func(text): return not text.is_empty())
+	if not notices.is_empty():
+		_announce("\n\n".join(notices), "" if saves.recovery_notice.is_empty() else "Older save loaded")
+
+# The storage did not answer. Nothing was changed then, so the same load can simply
+# be done again. Until it works the refuge stays closed.
+func _retry_load() -> void:
+	if not saves.can_retry_load():
+		return
+	if is_instance_valid(_dialog):
+		_dialog.free()
+	adapter.available = saves.load_profile()
+	if adapter.available:
+		show_refuge()
+	_announce_load()
+
+func _announce(message: String, title := "") -> void:
+	# A later result replaces the message it answers.
+	if is_instance_valid(_dialog):
+		_dialog.free()
+	var dialog := AcceptDialog.new()
+	_dialog = dialog
+	dialog.title = title if not title.is_empty() else "Storage needed" if saves.quarantine_pending else "Saved run set aside"
+	dialog.dialog_text = message
+	dialog.dialog_autowrap = true
+	dialog.get_ok_button().custom_minimum_size = Vector2(120, 44)
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	add_child(dialog)
+	dialog.popup_centered(Vector2i(420, 170))
 
 func show_refuge() -> void:
 	if saves.get_parent() == null:
@@ -38,15 +78,32 @@ func show_refuge() -> void:
 	current.training_requested.connect(open_training, CONNECT_DEFERRED)
 	add_child(current)
 
+# True if a finished run still had to be saved. Then the request ends here.
+func _finish_run() -> bool:
+	if not saves.settlement_pending():
+		return false
+	var message := adapter.perform("", "")
+	current.refresh()
+	current.show_panel(message)
+	return true
+
 func _request_new() -> void:
-	if not adapter.available:
+	if saves.can_retry_load():
+		_retry_load.call_deferred()
+		return
+	if not adapter.available or _finish_run():
 		return
 	if saves.has_checkpoint():
 		current.show_panel("Continue your saved run first.")
 		return
+	if not saves.finish_quarantine():
+		current.show_panel("Free up storage first. Nothing was changed.")
+		return
 	_open_campaign.call_deferred(false)
 
 func _request_resume() -> void:
+	if adapter.available and _finish_run():
+		return
 	if adapter.available and saves.has_checkpoint():
 		_open_campaign.call_deferred(true)
 
@@ -90,9 +147,7 @@ func _open_campaign(resume_run: bool) -> void:
 
 
 func _discover(snapshot: Dictionary) -> void:
-	saves.profile.arsenal_discoveries = snapshot.get("discoveries",[])
-	if not saves.save_profile():
-		adapter.available = false
+	saves.discover(snapshot.get("discoveries",[]))
 
 func open_training() -> void:
 	if not is_instance_valid(current) or not current.has_signal("training_requested"):

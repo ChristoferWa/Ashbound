@@ -125,6 +125,10 @@ func _new_run() -> void:
 
 func _continue() -> void:
 	if external_save:
+		# Designs bought after the checkpoint are undone together with their ore.
+		var saved: Dictionary = progression.duplicate(true)
+		saved["discoveries"] = saves.known_designs()
+		set_progression(saved)
 		relic_service.sync_progression(progression)
 	if saves.restore_checkpoint(self, saves.checkpoint):
 		character.bind(saves.profile)
@@ -132,6 +136,9 @@ func _continue() -> void:
 			field.run.relic_service = relic_service
 		_play()
 	else:
+		# The release discards this scene. Alone, it must not stay half mounted.
+		if not external_save:
+			super.reset_game()
 		_warn("Could not restore checkpoint. Save retained.")
 		_open()
 
@@ -161,14 +168,39 @@ func _draw() -> void:
 func _travel(destination: int) -> void:
 	if chamber.active:
 		return
+	# Leaving before the cleared room is saved would lose what it paid.
+	if playing and cleared() and saves.has_checkpoint() and not saves.checkpoint.cleared:
+		_checkpoint()
+		if not saves.checkpoint.get("cleared", false):
+			return
 	var old: int = campaign.current
 	super._travel(destination)
 	if old != campaign.current:
 		_checkpoint()
 
 
+# The save service calls these two inside its commits. Never credit elsewhere.
+func _pay_room() -> void:
+	if not external_save or hp <= 0 or not cleared() or saves.checkpoint.cleared:
+		return
+	var kind: String = campaign.room().encounter_type
+	if not enemies.is_empty() and Encounters.TABLE.has(enemies[0].kind):
+		Encounters.reward(progression_service,saves.checkpoint.run_id,campaign.room().room_id,enemies[0])
+	elif kind == "boss":
+		progression_service.on_boss_killed(saves.checkpoint.run_id,reward_depth())
+		progression_service.on_biome_cleared(saves.checkpoint.run_id,reward_depth())
+	elif kind == "elite":
+		progression_service.on_elite_killed(saves.checkpoint.run_id,reward_depth())
+
+
+func _pay_ending() -> void:
+	_pay_room()
+	if external_save and won:
+		progression_service.on_run_completed(saves.checkpoint.run_id)
+
+
 func _checkpoint() -> void:
-	if saves.capture_checkpoint(self):
+	if saves.capture_checkpoint(self, _pay_room):
 		_last_transaction = _transaction()
 	else:
 		_open()
@@ -230,15 +262,6 @@ func _simulate(delta: float) -> void:
 		if before[i] > 0 and enemy.hp <= 0:
 			var elite: bool = enemy.get("elite", false) or (i == 0 and campaign.room().encounter_type == "elite")
 			Ledger.encounter(stats, enemy.kind, true, elite)
-	if hp > 0 and cleared() and not saves.checkpoint.cleared and external_save:
-		var kind: String = campaign.room().encounter_type
-		if not enemies.is_empty() and Encounters.TABLE.has(enemies[0].kind):
-			Encounters.reward(progression_service,saves.checkpoint.run_id,campaign.room().room_id,enemies[0])
-		elif kind == "boss":
-			progression_service.on_boss_killed(saves.checkpoint.run_id,reward_depth())
-			progression_service.on_biome_cleared(saves.checkpoint.run_id,reward_depth())
-		elif kind == "elite":
-			progression_service.on_elite_killed(saves.checkpoint.run_id,reward_depth())
 	if hp > 0 and cleared() and not saves.checkpoint.cleared and boss_reward_for.is_valid():
 		var room_data := campaign.room()
 		if room_data.encounter_type == "boss":
@@ -250,9 +273,7 @@ func _simulate(delta: float) -> void:
 		playing = false
 		chamber.banner.text = ""
 		chamber.enter.hide()
-		if external_save and won:
-			progression_service.on_run_completed(saves.checkpoint.run_id)
-		if not saves.settle(saves.checkpoint.run_id, result, award):
+		if not saves.settle(saves.checkpoint.run_id, result, award, _pay_ending):
 			_open()
 	elif cleared() and not saves.checkpoint.cleared:
 		_checkpoint()

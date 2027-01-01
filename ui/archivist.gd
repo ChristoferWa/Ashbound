@@ -88,6 +88,11 @@ func home() -> void:
 	var rows := _page("THE ARCHIVIST")
 	if notice != "":
 		_text(rows, notice)
+	if service.settlement_pending():
+		_text(rows, service.settlement_notice())
+		if service.can_retry_settlement():
+			_button(rows, "Try again", _save_result)
+		return
 	if not service._ready_to_save or not service.store.writable:
 		_text(rows, "Saving unavailable. Reopen after checking storage. Existing files are preserved.")
 		return
@@ -110,6 +115,12 @@ func home() -> void:
 	_button(tabs, "Bestiary", bestiary)
 	if in_run:
 		_button(tabs, "Back", dismissed.emit)
+
+
+func _save_result() -> void:
+	if service.save_profile():
+		notice = "The result of your run was saved."
+	home()
 
 
 func _confirm() -> void:

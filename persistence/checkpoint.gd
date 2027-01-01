@@ -40,6 +40,10 @@ static func capture(host, run_id: String, stats: Dictionary, temporary: Dictiona
 # Build everything off-tree. No live run is touched until all validation succeeds.
 static var validation_error := ""
 
+# Godot raises a script error when it compares some mixed types with ==.
+static func _same(a, b) -> bool:
+	return typeof(a) == typeof(b) and var_to_bytes(a) == var_to_bytes(b)
+
 static func prepare(data) -> Dictionary:
 	validation_error = ""
 	if not data is Dictionary or not data.get("run_id") is String or data.run_id.is_empty():
@@ -71,7 +75,7 @@ static func prepare(data) -> Dictionary:
 		validation_error = "world version"
 		return {}
 	var world := World.new(data.seed, version)
-	if data.route != _route(world) or data.history.is_empty() or data.history[0] != 0:
+	if not _same(data.route, _route(world)) or data.history.any(func(node): return not node is int) or data.history.is_empty() or data.history[0] != 0:
 		validation_error = "route or history"
 		return {}
 	world.enter()
@@ -79,7 +83,7 @@ static func prepare(data) -> Dictionary:
 		if not node is int or not world.resolve(world.current) or not world.travel(node):
 			validation_error = "route transition"
 			return {}
-	if data.current != world.current or data.biome != world.biome_id() or data.get("room") != world.room().room_id:
+	if data.current != world.current or data.biome != world.biome_id() or not _same(data.get("room"), world.room().room_id):
 		validation_error = "current room"
 		return {}
 	if version == World.EXPANDED or data.has("progression_depth"):
@@ -126,14 +130,20 @@ static func host_weapon_index(item) -> int:
 	return -1
 
 
-static func apply(host, data: Dictionary, prepared: Dictionary) -> void:
-	if host.get("ability"):
-		host.ability = Ability.new()
-		host.ability.restore(data.get("ability", {"character":"vanguard", "id":"shield_bash", "cooldown":0, "buff":0}))
+# False if the host did not mount the whole world. Then the host may be half
+# changed and must be discarded or started over, as the release router does.
+# Nothing outside the host has changed. An error in the middle of start_world
+# shows as a missing last step. Other script errors are not visible here.
+static func apply(host, data: Dictionary, prepared: Dictionary) -> bool:
 	# Mount the validated graph, including exploration receipts.
 	var world: World = prepared.world
 	world.exploration = data.get("exploration", {}).duplicate()
 	host.start_world(world)
+	if host.campaign != world or world._entered != world.current or host.field._room != world.room().room_id:
+		return false
+	if host.get("ability"):
+		host.ability = Ability.new()
+		host.ability.restore(data.get("ability", {"character":"vanguard", "id":"shield_bash", "cooldown":0, "buff":0}))
 	host.field.run = prepared.economy
 	host.gear = prepared.pack
 	host.gear.changed.connect(host._equipped)
@@ -151,3 +161,4 @@ static func apply(host, data: Dictionary, prepared: Dictionary) -> void:
 			host.enemies[i].restored = true
 			host.dead[i] = true
 		world.resolve(world.current)
+	return true
