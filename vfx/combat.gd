@@ -1,5 +1,6 @@
 extends Node2D
 
+const Longsword = preload("res://vfx/longsword.gd")
 const Game = preload("res://main.gd")
 @onready var game := get_parent() as Game
 
@@ -147,6 +148,10 @@ func _trail() -> void:
 		tint = tint.lerp(Color("ffae57"),0.6)
 	var pivot: Vector2 = game.player_visual.position
 	draw_set_transform(pivot,0,Vector2(game.facing,1))
+	if Longsword.enabled(id, game.rarity):
+		Longsword.draw(self, phase, game.rarity)
+		draw_set_transform(Vector2.ZERO)
+		return
 	var extent: float = [60,49,32,74,49,49,77,80,98,45,68,75][id]
 	var width: float = [9,5,3,3,11,7,2,7,5,4,7,10][id]
 	var fade := clampf((0.84-phase)*3,0,1)

@@ -8,6 +8,13 @@ func _initialize() -> void:
 	run.call_deferred()
 
 func run() -> void:
+	const Swing = preload("res://vfx/longsword.gd")
+	const Weapons = preload("res://combat/weapons.gd")
+	const Item = preload("res://items/item.gd")
+	for weapon in Weapons.NAMES.size():
+		for tier in Item.Tier.values():
+			var special: bool = weapon == Weapons.LONGSWORD and tier in [Item.Tier.EPIC, Item.Tier.LEGENDARY]
+			assert(Swing.enabled(weapon, tier) == special)
 	var game = load("res://persistence/campaign.tscn").instantiate()
 	game.save_directory = "user://readability-%d" % Time.get_ticks_usec()
 	root.add_child(game)
