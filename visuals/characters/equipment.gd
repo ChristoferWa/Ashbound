@@ -68,7 +68,7 @@ func advance(phase: float) -> void:
 
 func _draw() -> void:
 	if shield < 0 and not _casting and weapon in [2, 9]:
-		Art.draw(self, weapon, offhand, 1.94 if angle < 0 else angle + 0.48, 0)
+		Art.draw(self, weapon, offhand, 1.94 if angle < 0 else angle + 0.48, 0, tier)
 	Art.draw(self, weapon, grip, angle, lag, tier)
 
 func tip() -> Vector2:

@@ -11,6 +11,62 @@ const LONGSWORDS := [
 	preload("res://assets/armory/longsword/legendary.png"),
 ]
 const TIERED := {
+	Weapons.DAGGERS: [
+		preload("res://assets/armory/daggers/common.png"),
+		preload("res://assets/armory/daggers/uncommon.png"),
+		preload("res://assets/armory/daggers/rare.png"),
+		preload("res://assets/armory/daggers/epic.png"),
+		preload("res://assets/armory/daggers/legendary.png"),
+	],
+	Weapons.SPEAR: [
+		preload("res://assets/armory/spear/common.png"),
+		preload("res://assets/armory/spear/uncommon.png"),
+		preload("res://assets/armory/spear/rare.png"),
+		preload("res://assets/armory/spear/epic.png"),
+		preload("res://assets/armory/spear/legendary.png"),
+	],
+	Weapons.RAPIER: [
+		preload("res://assets/armory/rapier/common.png"),
+		preload("res://assets/armory/rapier/uncommon.png"),
+		preload("res://assets/armory/rapier/rare.png"),
+		preload("res://assets/armory/rapier/epic.png"),
+		preload("res://assets/armory/rapier/legendary.png"),
+	],
+	Weapons.SCYTHE: [
+		preload("res://assets/armory/scythe/common.png"),
+		preload("res://assets/armory/scythe/uncommon.png"),
+		preload("res://assets/armory/scythe/rare.png"),
+		preload("res://assets/armory/scythe/epic.png"),
+		preload("res://assets/armory/scythe/legendary.png"),
+	],
+	Weapons.HALBERD: [
+		preload("res://assets/armory/halberd/common.png"),
+		preload("res://assets/armory/halberd/uncommon.png"),
+		preload("res://assets/armory/halberd/rare.png"),
+		preload("res://assets/armory/halberd/epic.png"),
+		preload("res://assets/armory/halberd/legendary.png"),
+	],
+	Weapons.TWIN_AXES: [
+		preload("res://assets/armory/twin_axes/common.png"),
+		preload("res://assets/armory/twin_axes/uncommon.png"),
+		preload("res://assets/armory/twin_axes/rare.png"),
+		preload("res://assets/armory/twin_axes/epic.png"),
+		preload("res://assets/armory/twin_axes/legendary.png"),
+	],
+	Weapons.FLAIL: [
+		preload("res://assets/armory/flail/common.png"),
+		preload("res://assets/armory/flail/uncommon.png"),
+		preload("res://assets/armory/flail/rare.png"),
+		preload("res://assets/armory/flail/epic.png"),
+		preload("res://assets/armory/flail/legendary.png"),
+	],
+	Weapons.EXECUTIONER: [
+		preload("res://assets/armory/executioner/common.png"),
+		preload("res://assets/armory/executioner/uncommon.png"),
+		preload("res://assets/armory/executioner/rare.png"),
+		preload("res://assets/armory/executioner/epic.png"),
+		preload("res://assets/armory/executioner/legendary.png"),
+	],
 	Weapons.LONGSWORD: LONGSWORDS,
 	Weapons.GREATSWORD: [
 		Armory.WEAPONS[Weapons.GREATSWORD],
@@ -57,8 +113,9 @@ const ANGLES := [
 	[-.45, .46, 1.48, 1.76, 1.95],
 ]
 
-static func texture(id: int, tier := 0) -> Texture2D:
-	if TIERED.has(id):
+# Catalog callers without a tier use the original base asset. Equipped items pass 0–4.
+static func texture(id: int, tier := -1) -> Texture2D:
+	if tier >= 0 and TIERED.has(id):
 		return TIERED[id][clampi(tier, 0, TIERED[id].size() - 1)]
 	return Armory.WEAPONS[id] if id < 6 else BLADES[id - 6]
 
@@ -66,9 +123,6 @@ static func shield(id: int) -> Texture2D:
 	return Armory.SHIELDS[id] if id < 2 else GUARDS[id - 2]
 
 static func draw(canvas: Node2D, id: int, grip: Vector2, angle: float, lag: float, tier := 0) -> void:
-	if id < 6 and not TIERED.has(id):
-		Armory.draw(canvas, id, grip, angle)
-		return
 	var sprite := texture(id, tier)
 	var pivot := Vector2(floorf(sprite.get_width() * .5), sprite.get_height() - 8)
 	canvas.draw_set_transform(grip.round(), angle)
