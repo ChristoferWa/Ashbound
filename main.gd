@@ -3,6 +3,7 @@ extends Node2D
 const EnemyVisual = preload("res://visuals/enemy_visual.gd")
 const BossVisual = preload("res://visuals/boss_visual.gd")
 var visuals: Array[EnemyVisual] = []
+const ExitGate = preload("res://visuals/exit_gate.gd")
 var art: Node2D
 var traversal := preload("res://traversal/room.gd").new()
 @onready var player_visual = $PlayerVisual
@@ -312,6 +313,8 @@ func _simulate(delta: float) -> void:
 			load_room()
 
 func _draw() -> void:
+	if cleared() and not won and WIDTH - camera_x < camera.view_size().x + 90:
+		ExitGate.paint(self, Vector2(roundf(WIDTH - camera_x - 44), GROUND))
 	traversal.paint(self, camera_x)
 	for drop in drops:
 		var x: float = drop.x-camera_x
@@ -322,8 +325,6 @@ func _draw() -> void:
 		draw_line(p,p-Vector2(signf(shot.v)*15,0),Color("#e4b56b"),3)
 	for particle in particles:
 		draw_rect(Rect2(particle.p-Vector2(camera_x,0),Vector2(3,3)),particle.color)
-	if cleared():
-		draw_rect(Rect2(WIDTH-camera_x-48,235,26,65),Color("#53a987"))
 	if parry > 0:
 		draw_set_transform(Vector2(roundf(hero.x-camera_x), roundf(hero.y)), 0, Vector2(facing, 1))
 		draw_arc(Vector2(0,-29),32,-1.5,1.5,24,Color("#f2d483"),3)

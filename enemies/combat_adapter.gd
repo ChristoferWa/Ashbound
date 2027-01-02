@@ -62,10 +62,17 @@ func _draw() -> void:
 		var floor_y: float = enemy.get("floor_y", GROUND)
 		var origin := Vector2(enemy.x - camera_x, floor_y - (30 if enemy.kind == 1 else 3))
 		var lane := Vector2(enemy.dir * (ai.reach + ai.travel), 0)
-		var progress: float = EnemyVisual.warning_progress(ai)
-		draw_line(origin, origin + lane, Color("100e20"), 7)
-		draw_line(origin, origin + lane, Color("a13c36"), 4)
-		draw_line(origin, origin + lane * progress, Color("ffdb83"), 4)
+		# Timing lives above the attacker. Keep the shot path and melee extent static.
+		if enemy.kind == 1:
+			for distance in range(26, int(absf(lane.x)), 64):
+				var tip := origin + Vector2(enemy.dir * distance, 0)
+				var tail := tip - Vector2(enemy.dir * 4, 0)
+				var arrow := PackedVector2Array([tail - Vector2(0, 3), tip, tail + Vector2(0, 3)])
+				draw_polyline(arrow, Color("231725"), 3)
+				draw_polyline(arrow, Color("ffdb83"), 1)
+		else:
+			draw_dashed_line(origin, origin + lane, Color("ff925c"), 2, 5)
+			draw_line(origin + lane, origin + lane - Vector2(0, 6), Color("ffdb83"), 2)
 		var label: String = ai.attack
 		if enemy.kind == 3:
 			if has_node("HUD"):
