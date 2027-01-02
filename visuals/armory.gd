@@ -1,12 +1,12 @@
 extends RefCounted
 
 const WEAPONS := [
-	preload("res://assets/armory/great.png"),
+	preload("res://assets/armory/greatsword/common.png"),
 	preload("res://assets/armory/longsword/common.png"),
 	preload("res://assets/armory/knife.png"),
 	preload("res://assets/armory/spear.png"),
-	preload("res://assets/armory/hammer.png"),
-	preload("res://assets/armory/axe.png"),
+	preload("res://assets/armory/warhammer/common.png"),
+	preload("res://assets/armory/axe/common.png"),
 	preload("res://assets/armory/rust.png"),
 ]
 const BOWS := [

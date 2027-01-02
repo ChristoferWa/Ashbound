@@ -152,6 +152,9 @@ func _trail() -> void:
 		Longsword.draw(self, phase, game.rarity)
 		draw_set_transform(Vector2.ZERO)
 		return
+	var etched := preload("res://arsenal/art.gd").TIERED.has(id) and game.rarity in [3, 4]
+	if etched:
+		tint = Color("ac46ff") if game.rarity == 3 else Color("ffac2d")
 	var extent: float = [60,49,32,74,49,49,77,80,98,45,68,75][id]
 	var width: float = [9,5,3,3,11,7,2,7,5,4,7,10][id]
 	var fade := clampf((0.84-phase)*3,0,1)
@@ -166,6 +169,16 @@ func _trail() -> void:
 		else:
 			var origin := Vector2(0,-27)
 			draw_arc(origin,extent,tail-0.085,tail,3,color,maxf(1,width*w))
+			if etched:
+				var radius := extent + (3 if i % 2 else -3)
+				var p := origin + Vector2.from_angle(tail) * radius
+				if game.rarity == 3:
+					var q := origin + Vector2.from_angle(tail-0.085) * (2*extent-radius)
+					draw_line(p, q, Color("f5c5ff", fade*w), 1.5)
+				else:
+					draw_arc(origin,extent-5,tail-0.085,tail,3,Color("fff1a0",fade*w),2)
+					if i % 3 == 0:
+						draw_rect(Rect2(p.round(),Vector2(2,2)),Color("ffde60",fade))
 			if id in [2,9]:
 				draw_arc(origin,23,tail-0.67,tail-0.6,3,color,2)
 	draw_set_transform(Vector2.ZERO)

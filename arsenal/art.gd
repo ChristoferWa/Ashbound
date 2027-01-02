@@ -10,6 +10,30 @@ const LONGSWORDS := [
 	preload("res://assets/armory/longsword/epic.png"),
 	preload("res://assets/armory/longsword/legendary.png"),
 ]
+const TIERED := {
+	Weapons.LONGSWORD: LONGSWORDS,
+	Weapons.GREATSWORD: [
+		Armory.WEAPONS[Weapons.GREATSWORD],
+		preload("res://assets/armory/greatsword/uncommon.png"),
+		preload("res://assets/armory/greatsword/rare.png"),
+		preload("res://assets/armory/greatsword/epic.png"),
+		preload("res://assets/armory/greatsword/legendary.png"),
+	],
+	Weapons.AXE: [
+		Armory.WEAPONS[Weapons.AXE],
+		preload("res://assets/armory/axe/uncommon.png"),
+		preload("res://assets/armory/axe/rare.png"),
+		preload("res://assets/armory/axe/epic.png"),
+		preload("res://assets/armory/axe/legendary.png"),
+	],
+	Weapons.WARHAMMER: [
+		Armory.WEAPONS[Weapons.WARHAMMER],
+		preload("res://assets/armory/warhammer/uncommon.png"),
+		preload("res://assets/armory/warhammer/rare.png"),
+		preload("res://assets/armory/warhammer/epic.png"),
+		preload("res://assets/armory/warhammer/legendary.png"),
+	],
+}
 const BLADES := [
 	preload("res://assets/arsenal/rapier.png"),
 	preload("res://assets/arsenal/scythe.png"),
@@ -34,15 +58,15 @@ const ANGLES := [
 ]
 
 static func texture(id: int, tier := 0) -> Texture2D:
-	if id == Weapons.LONGSWORD:
-		return LONGSWORDS[clampi(tier, 0, LONGSWORDS.size() - 1)]
+	if TIERED.has(id):
+		return TIERED[id][clampi(tier, 0, TIERED[id].size() - 1)]
 	return Armory.WEAPONS[id] if id < 6 else BLADES[id - 6]
 
 static func shield(id: int) -> Texture2D:
 	return Armory.SHIELDS[id] if id < 2 else GUARDS[id - 2]
 
 static func draw(canvas: Node2D, id: int, grip: Vector2, angle: float, lag: float, tier := 0) -> void:
-	if id < 6 and id != Weapons.LONGSWORD:
+	if id < 6 and not TIERED.has(id):
 		Armory.draw(canvas, id, grip, angle)
 		return
 	var sprite := texture(id, tier)

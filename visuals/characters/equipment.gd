@@ -40,7 +40,7 @@ func pose(state: StringName, frame: int, wrists: Vector4i, blade: int, guard: in
 	tier = clampi(rarity, 0, 4)
 	material = _finish if tier > 0 else null
 	_finish.set_shader_parameter("tier", tier)
-	_finish.set_shader_parameter("intensity", 0.32 if weapon == Art.Weapons.LONGSWORD else 1.0)
+	_finish.set_shader_parameter("intensity", 0.32 if Art.TIERED.has(weapon) else 1.0)
 	_finish.set_shader_parameter("accent", COLORS[tier])
 	angle = -1.68 if weapon in [3, 7, 8, 11] else -1.94
 	lag = 0.0

@@ -314,7 +314,7 @@ func _simulate(delta: float) -> void:
 
 func _draw() -> void:
 	if cleared() and not won and WIDTH - camera_x < camera.view_size().x + 90:
-		ExitGate.paint(self, Vector2(roundf(WIDTH - camera_x - 44), GROUND))
+		ExitGate.paint(self, Vector2(roundf(WIDTH - camera_x - 44), GROUND), art.biome if is_instance_valid(art) and "biome" in art else 1)
 	traversal.paint(self, camera_x)
 	for drop in drops:
 		var x: float = drop.x-camera_x
