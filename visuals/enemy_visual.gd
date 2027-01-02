@@ -1,5 +1,7 @@
 extends RefCounted
 
+const MeterArt = preload("res://ui/meter.gd")
+
 const ROOT := "res://assets/third_party/gothicvania-cemetery/PNG/Sprites/"
 const WINDUP := [0.75, 1.15, 0.52, 1.05]
 const HEIGHT := [44, 40, 35, 88]
@@ -65,12 +67,11 @@ func paint(canvas: Node2D, enemy: Dictionary, feet: Vector2) -> void:
 	if kind == 3 and canvas.has_node("HUD"):
 		return
 	var bar := feet - Vector2(16, height + 12)
-	canvas.draw_rect(Rect2(bar, Vector2(32, 3)), Color("3a2831"))
-	canvas.draw_rect(Rect2(bar, Vector2(32.0 * enemy.hp / enemy.max_hp, 3)), Color("c25858"))
+	MeterArt.bar(canvas, Rect2(bar, Vector2(32, 3)), float(enemy.hp)/enemy.max_hp, Color("3a2831"), Color("c25858"))
 	if enemy.has("brain"):
 		warning(canvas, enemy.brain, bar + Vector2(16,5))
 	elif charge > 0:
-		canvas.draw_rect(Rect2(bar + Vector2(0, 4), Vector2(ceilf(32 * charge), 2)), Color("ffba52"))
+		MeterArt.capsule(canvas, Rect2(bar + Vector2(0, 4), Vector2(ceilf(32 * charge), 2)), Color("ffba52"))
 
 const Armory = preload("res://visuals/armory.gd")
 # Leading wrist relative to bottom center, in unscaled skeleton pixels.
@@ -97,7 +98,5 @@ static func warning(canvas: Node2D, ai, anchor: Vector2) -> void:
 	if progress < 0:
 		return
 	var edge := anchor.round() - Vector2(18,0)
-	canvas.draw_rect(Rect2(edge - Vector2(1,1), Vector2(38,6)), Color("130d19"))
-	canvas.draw_rect(Rect2(edge,Vector2(36,4)), Color("b93139"))
-	canvas.draw_rect(Rect2(edge,Vector2(36*progress,4)), Color("ffdf76"))
-	canvas.draw_rect(Rect2(edge+Vector2(35,0),Vector2(1,4)), Color.WHITE)
+	MeterArt.capsule(canvas, Rect2(edge - Vector2.ONE, Vector2(38,6)), Color("130d19"))
+	MeterArt.bar(canvas, Rect2(edge, Vector2(36,4)), progress, Color("b93139"), Color("ffdf76"))

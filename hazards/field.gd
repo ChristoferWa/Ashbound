@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Pulse = preload("res://hazards/pulse.gd")
+
 # Warning, live window, recovery, damage, half-width, height, accent.
 const TYPES := {
 	"icicle": [1.15, .20, 2.8, 12, 24, 110, "92eaff"],
@@ -97,10 +99,7 @@ func paint(canvas: Node2D, camera_x: float) -> void:
 	canvas.draw_line(p - span, p + span, tint, 2)
 	if alert:
 		canvas.draw_rect(Rect2(p - Vector2(radius, height), Vector2(radius * 2, height)), Color(color, .13))
-		canvas.draw_line(p - span - Vector2(0, 4), p - span + Vector2(radius * 2 * progress, -4), Color("ffed89"), 3)
-		for side in [-1, 1]:
-			var edge: Vector2 = p + span * side
-			canvas.draw_line(edge, edge + Vector2.UP * 13, Color("ffe99a"), 2)
+		Pulse.paint_zone(canvas, p, radius, tint, progress)
 	elif active:
 		canvas.draw_rect(Rect2(p - Vector2(radius, height), Vector2(radius * 2, height)), Color(color, .26))
 	match kind:

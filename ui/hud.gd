@@ -1,5 +1,7 @@
 extends Node2D
 
+const MeterArt = preload("res://ui/meter.gd")
+
 const HudWeapons = preload("res://combat/weapons.gd")
 const Game = preload("res://main.gd")
 const INK := Color("0d0c17")
@@ -159,11 +161,10 @@ func _paint() -> void:
 	surface.draw_rect(Rect2(0,0,594,43), Color("0d0c17ed"))
 	surface.draw_rect(Rect2(0,42,594,1), GOLD)
 	_glyph("heart", Vector2(14,12), BLOOD)
-	_panel(Rect2(26,3,118,18), GOLD)
-	surface.draw_rect(Rect2(30,7,110,10), Color("472036"))
-	var fill := roundf(110 * clampf(game.hp / 100.0,0,1))
-	surface.draw_rect(Rect2(30,7,fill,10), Color("bf2947"))
-	surface.draw_rect(Rect2(30,7,fill,3), BLOOD)
+	MeterArt.capsule(surface, Rect2(26,3,118,18), INK)
+	MeterArt.capsule(surface, Rect2(28,5,114,14), GOLD)
+	MeterArt.capsule(surface, Rect2(29,6,112,12), INK)
+	MeterArt.bar(surface, Rect2(30,7,110,10), game.hp / 100.0, Color("472036"), BLOOD)
 	_slot(SLOTS.hp, "%d/100" % maxi(game.hp,0), BONE,13)
 	_slot(SLOTS.flask, status.flask, JADE)
 	_slot(SLOTS.resources, status.resources, GOLD,11)
@@ -172,8 +173,7 @@ func _paint() -> void:
 	if status.title != "":
 		_slot(SLOTS.title, status.title, Color("ffcb94"),11)
 		_slot(SLOTS.health, "%d/%d" % [status.health,status.maximum], BONE,11)
-		surface.draw_rect(SLOTS.bar, IRON)
-		surface.draw_rect(Rect2(SLOTS.bar.position,Vector2(SLOTS.bar.size.x*clampf(float(status.health)/status.maximum,0,1),5)),Color("ff993e"))
+		MeterArt.bar(surface, SLOTS.bar, float(status.health)/status.maximum, IRON, Color("ff993e"))
 		if status.major:
 			surface.draw_rect(Rect2(444,36,2,5),BONE)
 	else:

@@ -45,11 +45,7 @@ func paint(canvas: Node2D, floor_y: float, camera: float) -> void:
 		"venom": Color("a3ef56"), "ember": Color("ff9046"),
 		"wraith": Color("b8a4ff"), "bone": Color("96e3ff"), "rock": Color("e5b687"),
 	}.get(effect, Color("f5e1bc"))
-	var left := Vector2(x - radius, floor_y - 4)
-	canvas.draw_rect(Rect2(left, Vector2(radius * 2, 4)), Color("9b263c"))
-	canvas.draw_rect(Rect2(left, Vector2(radius * 2 * progress, 3)), Color("ffe67a"))
-	for side in [-1, 1]:
-		canvas.draw_rect(Rect2(x + side * radius - 1, floor_y - 10, 2, 10), tint)
+	paint_zone(canvas, Vector2(x, floor_y), radius, tint, progress)
 	if effect == "wraith":
 		# A spectral skull rises before the bone spears break the ground.
 		var skull := Vector2(x, floor_y - roundf(28 * progress))
@@ -78,3 +74,18 @@ func paint(canvas: Node2D, floor_y: float, camera: float) -> void:
 			var h := int(height * 0.8) if age >= warning else int(5 * progress)
 			canvas.draw_rect(Rect2(p.x - 3, p.y - h, 6, h), tint)
 			canvas.draw_rect(Rect2(p.x - 1, p.y - h - 4, 2, 5), Color.WHITE)
+
+# Fixed edges show where to dodge. The entire footprint pulses together.
+static func paint_zone(canvas: Node2D, feet: Vector2, half_width: float, ink: Color, phase: float) -> void:
+	var t := clampf(phase, 0.0, 1.0)
+	var pulse := 0.5 + 0.5 * cos(TAU * (t + t * t))
+	var accent := ink.lerp(Color.WHITE, 0.15 + 0.45 * t)
+	canvas.draw_rect(Rect2(feet - Vector2(half_width, 10), Vector2(half_width * 2, 10)),
+		Color(ink, 0.12 + 0.14 * pulse + 0.12 * t))
+	for side in [-1, 1]:
+		var edge := feet + Vector2(side * half_width, 0)
+		var tip := edge + Vector2(-side * 5, -12)
+		for line_width in [4, 2]:
+			var color := Color("271c36") if line_width == 4 else accent
+			canvas.draw_line(edge, edge + Vector2.UP * 12, color, line_width)
+			canvas.draw_line(edge + Vector2.UP * 12, tip, color, line_width)

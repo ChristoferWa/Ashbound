@@ -186,9 +186,8 @@ func paint(c: Node2D, enemy: Dictionary, feet: Vector2) -> void:
 		_body(c, ink, swing, stride_px)
 	_gear(c, ai, swing, glow)
 	c.draw_set_transform(Vector2.ZERO)
-	var bar := at - Vector2(17,body_height + 6)
-	c.draw_rect(Rect2(bar,Vector2(34,3)),Color("331d32"))
-	c.draw_rect(Rect2(bar,Vector2(34.0*enemy.hp/enemy.max_hp,3)),glow)
+	var bar := at - Vector2(17,body_height + 12)
+	MeterArt.bar(c, Rect2(bar, Vector2(34, 3)), float(enemy.hp)/enemy.max_hp, Color("331d32"), glow)
 	if enemy.elite:
 		var badge: Array = BADGES[enemy.modifier]
 		var title: String = badge[0] + " " + enemy.modifier.capitalize()

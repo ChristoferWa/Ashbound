@@ -60,11 +60,7 @@ func paint(canvas: Node2D, _floor: float, camera: float) -> void:
 		return
 	var corner := Vector2(center - radius - camera, floor_y)
 	var size := Vector2(radius * 2, 4)
-	var progress := minf(1, age / warning)
-	canvas.draw_rect(Rect2(corner - Vector2(0, 4), size), Color("832b47"))
-	canvas.draw_rect(Rect2(corner - Vector2(0, 4), size * Vector2(progress, 1)), Color("ffdb75"))
-	for x in [0.0, size.x]:
-		canvas.draw_rect(Rect2(corner + Vector2(x, -10), Vector2(2, 10)), tint)
+	paint_zone(canvas, Vector2(center - camera, floor_y), radius, tint, age / warning)
 	if age >= warning:
 		for i in range(0, int(size.x), 5):
 			var rise := height * (.58 + .4 * sin(age * 20 + i))

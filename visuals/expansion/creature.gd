@@ -127,6 +127,5 @@ func paint(canvas: Node2D, enemy: Dictionary, feet: Vector2) -> void:
 	warning(canvas, ai, base - Vector2(0,62))
 	if ai.spec.has("late") and not canvas.has_node("HUD"):
 		var bar := feet.round() - Vector2(32, 90)
-		canvas.draw_rect(Rect2(bar, Vector2(64, 4)), ink.s)
-		canvas.draw_rect(Rect2(bar, Vector2(64.0 * enemy.hp / enemy.max_hp, 4)), ink.e)
+		MeterArt.bar(canvas, Rect2(bar, Vector2(64, 4)), float(enemy.hp)/enemy.max_hp, ink.s, ink.e)
 		canvas.draw_rect(Rect2(bar + Vector2(31, -1), Vector2(2, 6)), Color.WHITE)
