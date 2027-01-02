@@ -4,6 +4,14 @@ enum Biome { CITADEL, SEWERS, WOODS, CRYPT }
 const NAMES := ["citadel", "sewers", "woods", "crypt"]
 const SPEEDS := [0.12, 0.47, 0.82, 1.0, 1.0]
 const LIGHT := [Color("ff873d"), Color("a6ff46"), Color("ff75bc"), Color("60cbff")]
+const FLICKER := [1, 3, 2, 4, 2, 3, 0, 2, 3, 1, 2]
+# Citadel flame poses, bottom row first: [x offset, width] in world pixels.
+const FLAME := [
+	[[-4, 8], [-6, 12], [-6, 12], [-4, 10], [-4, 8], [-2, 6], [-2, 4], [0, 2]],
+	[[-4, 8], [-6, 12], [-6, 10], [-6, 10], [-4, 8], [-4, 6], [-4, 2]],
+	[[-4, 8], [-4, 10], [-6, 12], [-4, 10], [-2, 8], [0, 6], [0, 4], [2, 2], [2, 2]],
+	[[-4, 8], [-6, 12], [-4, 10], [-4, 8], [-2, 6], [-2, 4], [-2, 2]],
+]
 const PROPS := "res://assets/third_party/gothicvania-cemetery/PNG/Environment/sliced-objects/"
 const STATUE := preload(PROPS + "statue.png")
 const TREE := preload(PROPS + "tree-2.png")
@@ -85,6 +93,10 @@ func _paint(layer: Node2D, index: int) -> void:
 			layer.draw_rect(Rect2(0, 0, ceilf(span), view.y), Color("10101f"))
 		for x in range(0, ceili(span), 640):
 			layer.draw_texture_rect(textures[index], Rect2(x, y - 300, 640, 300), false)
+			if index == 0 and biome_id == Biome.CITADEL:
+				# Continue the pinned sky below its base while the camera climbs.
+				layer.draw_texture_rect_region(textures[0], Rect2(x, y, 640, view.y),
+					Rect2(0, 149, 320, 1))
 			if index == 2:
 				match biome_id:
 					Biome.CITADEL:
@@ -94,6 +106,8 @@ func _paint(layer: Node2D, index: int) -> void:
 					Biome.CRYPT:
 						layer.draw_texture(CROSS, Vector2(x + 262, y - 40), Color("84ace0"))
 	elif index == 3:
+		if biome_id == Biome.CITADEL:
+			_citadel_fog(layer, y, view.x)
 		_effects(layer, y, view.x)
 	else:
 		_surface(layer, Rect2(0, y, width, maxf(180, view.y - y)))
@@ -132,6 +146,9 @@ func _effects(layer: Node2D, floor_px: int, viewport_width: float) -> void:
 			pos.y -= 24 + roundf(11 * sin(frame * 0.16 + i))
 			layer.draw_rect(Rect2(pos.x - 2, pos.y - 2, 4, 4), Color.WHITE)
 			layer.draw_rect(Rect2(pos.x - 70 + pulse, pos.y + 32, 145, 6), Color("e1b4e01f"))
+		elif biome_id == Biome.CITADEL:
+			_citadel_torch(layer, pos, frame + i * 7)
+			pulse = FLICKER[((frame >> 1) + i * 5) % FLICKER.size()]
 		else:
 			layer.draw_rect(Rect2(pos.x - 3, pos.y, 6, 50), Color("20192a"))
 			layer.draw_rect(Rect2(pos.x - 9, pos.y, 18, 5), Color("745462"))
@@ -147,4 +164,38 @@ func _effects(layer: Node2D, floor_px: int, viewport_width: float) -> void:
 				Biome.SEWERS: y = floor_px - 6 - age % 42
 				Biome.WOODS: y = floor_px - 220 + age
 				Biome.CRYPT: y -= 56
+			if biome_id == Biome.CITADEL and j % 3 == 0:
+				# Falling ash between the rising embers.
+				layer.draw_rect(Rect2(x, floor_px - 160 + age, 2, 2), Color("c9a0a0", 0.5 * sin(PI * age / 160.0)))
+				continue
 			layer.draw_rect(Rect2(x, y, 2, 2), Color(tint, 0.65))
+
+# Purely visual and driven by `frame`, so it stops with the paused tree.
+func _citadel_torch(layer: Node2D, pos: Vector2, beat: int) -> void:
+	layer.draw_rect(Rect2(pos.x - 2, pos.y + 4, 4, 46), Color("20192a"))
+	layer.draw_rect(Rect2(pos.x - 2, pos.y + 4, 1, 46), Color("4b3049"))
+	layer.draw_rect(Rect2(pos.x - 6, pos.y + 46, 12, 4), Color("20192a"))
+	layer.draw_rect(Rect2(pos.x - 8, pos.y, 16, 2), Color("8a5664"))
+	layer.draw_rect(Rect2(pos.x - 6, pos.y + 2, 12, 4), Color("39243f"))
+	var rows: Array = FLAME[(beat >> 1) % FLAME.size()]
+	for k in rows.size():
+		var row: Array = rows[k]
+		var y := pos.y - 2 * (k + 1)
+		layer.draw_rect(Rect2(pos.x + row[0], y, row[1], 2), LIGHT[Biome.CITADEL])
+		if row[1] > 4 and k < 6:
+			layer.draw_rect(Rect2(pos.x + row[0] + 2, y, row[1] - 4, 2), Color("ffd49a") if k > 2 else Color("fff0c8"))
+
+# Short drifting strips near the floor, three per torch interval.
+func _citadel_fog(layer: Node2D, floor_px: int, viewport_width: float) -> void:
+	# Include the previous cell even at maximum drift and strip length.
+	var first := floori((camera_x - 180.0) / 202.0)
+	var last := ceili((camera_x + viewport_width + 120.0) / 202.0)
+	for i in range(first, last):
+		for j in 3:
+			var age := posmod(frame + i * 149 + j * 173, 480)
+			var fade := sin(PI * age / 480.0)
+			var length := 64 + posmod(i * 37 + j * 41, 32)
+			var x := i * 202 + j * 67 + floori(age / 8.0) * 2
+			var y := floor_px - 8 - j * 10
+			layer.draw_rect(Rect2(x, y, length, 4), Color("b46b78", 0.20 * fade))
+			layer.draw_rect(Rect2(x + 12, y - 2, length - 32, 2), Color("b46b78", 0.13 * fade))
