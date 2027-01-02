@@ -40,6 +40,7 @@ func pose(state: StringName, frame: int, wrists: Vector4i, blade: int, guard: in
 	tier = clampi(rarity, 0, 4)
 	material = _finish if tier > 0 else null
 	_finish.set_shader_parameter("tier", tier)
+	_finish.set_shader_parameter("intensity", 0.32 if weapon == Art.Weapons.LONGSWORD else 1.0)
 	_finish.set_shader_parameter("accent", COLORS[tier])
 	angle = -1.68 if weapon in [3, 7, 8, 11] else -1.94
 	lag = 0.0
@@ -68,10 +69,10 @@ func advance(phase: float) -> void:
 func _draw() -> void:
 	if shield < 0 and not _casting and weapon in [2, 9]:
 		Art.draw(self, weapon, offhand, 1.94 if angle < 0 else angle + 0.48, 0)
-	Art.draw(self, weapon, grip, angle, lag)
+	Art.draw(self, weapon, grip, angle, lag, tier)
 
 func tip() -> Vector2:
-	var length := Art.texture(weapon).get_height() - 10
+	var length := Art.texture(weapon, tier).get_height() - 10
 	if weapon == 10:
 		return grip + Vector2.UP.rotated(angle) * 20 + Vector2.UP.rotated(angle + lag) * 30
 	return grip + Vector2.UP.rotated(angle) * length

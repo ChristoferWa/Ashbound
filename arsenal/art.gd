@@ -1,6 +1,15 @@
 extends RefCounted
 
 const Armory = preload("res://visuals/armory.gd")
+const Weapons = preload("res://combat/weapons.gd")
+# Same 21x42 canvas and wrist pivot for all five Item.Tier values.
+const LONGSWORDS := [
+	Armory.WEAPONS[Weapons.LONGSWORD],
+	preload("res://assets/armory/longsword/uncommon.png"),
+	preload("res://assets/armory/longsword/rare.png"),
+	preload("res://assets/armory/longsword/epic.png"),
+	preload("res://assets/armory/longsword/legendary.png"),
+]
 const BLADES := [
 	preload("res://assets/arsenal/rapier.png"),
 	preload("res://assets/arsenal/scythe.png"),
@@ -24,17 +33,19 @@ const ANGLES := [
 	[-.45, .46, 1.48, 1.76, 1.95],
 ]
 
-static func texture(id: int) -> Texture2D:
+static func texture(id: int, tier := 0) -> Texture2D:
+	if id == Weapons.LONGSWORD:
+		return LONGSWORDS[clampi(tier, 0, LONGSWORDS.size() - 1)]
 	return Armory.WEAPONS[id] if id < 6 else BLADES[id - 6]
 
 static func shield(id: int) -> Texture2D:
 	return Armory.SHIELDS[id] if id < 2 else GUARDS[id - 2]
 
-static func draw(canvas: Node2D, id: int, grip: Vector2, angle: float, lag: float) -> void:
-	if id < 6:
+static func draw(canvas: Node2D, id: int, grip: Vector2, angle: float, lag: float, tier := 0) -> void:
+	if id < 6 and id != Weapons.LONGSWORD:
 		Armory.draw(canvas, id, grip, angle)
 		return
-	var sprite := texture(id)
+	var sprite := texture(id, tier)
 	var pivot := Vector2(floorf(sprite.get_width() * .5), sprite.get_height() - 8)
 	canvas.draw_set_transform(grip.round(), angle)
 	if id == 10:

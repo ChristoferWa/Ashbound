@@ -102,3 +102,19 @@ godot --rendering-method gl_compatibility visuals/characters/preview.tscn
 The character suite checks all 416 frames, visible wrist pixels, grounded
 rows, mirroring, contact timing, selection, equipment swaps, gallery
 construction and a temporary replacement of PlayerVisual in main.tscn.
+
+## 0.9.3 Longsword prototype
+
+The equipped tier selects a 21 × 42 sprite in `assets/armory/longsword`.
+All five sprites share the wrist at (10, 34). The same textures are used
+in the campaign and the Trial Chamber. Existing attack timing and reach
+are unchanged. This preview covers the held weapon only.
+
+For a 640 × 360 capture of each tier and a comparison sheet, use Godot
+4.5.1 after import with an empty profile and a writable output directory.
+
+```bash
+out=$(mktemp -d)
+XDG_DATA_HOME=$(mktemp -d) godot --fixed-fps 30 --audio-driver Dummy --rendering-driver opengl3 --resolution 640x360 -s tools/preview_longsword.gd -- "$out"
+echo "$out/Longsword.png"
+```

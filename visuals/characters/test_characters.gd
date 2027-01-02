@@ -55,6 +55,22 @@ func run() -> void:
 							"%s %s %d wrist" % [id, state, frame])
 			check(poses.size() >= 3, "%s %s animated" % [id, state])
 	check(not actor.select_character("missing") and actor.character_id == "revenant", "invalid ID")
+	var outlines := []
+	var blade := Controller.Art.Weapons.LONGSWORD
+	for tier in 5:
+		var pixels := Controller.Art.texture(blade, tier).get_image()
+		check(pixels.get_size() == Vector2i(21, 42), "longsword canvas")
+		var mask := BitMap.new()
+		mask.create_from_image_alpha(pixels)
+		var outline := mask.convert_to_image().get_data()
+		check(not outlines.has(outline), "distinct longsword silhouette %d" % tier)
+		outlines.append(outline)
+		check(mask.get_bit(10, 34), "opaque longsword grip")
+		for side in [-1, 1]:
+			actor.present(Vector2(111, 300), side, &"attack", 0.4, blade, 0, tier, 0)
+			var pose := actor.weapon_visual
+			check(pose.tier == tier and pose.to_global(pose.grip) == Vector2(111 + 20 * side, 272), "longsword wrist")
+			check(pose.guard_sprite.material == null, "independent shield finish")
 	for id in 12:
 		var texture := Controller.Art.texture(id)
 		check(texture != null and texture.get_size().length() > 0, "weapon texture")

@@ -2,7 +2,7 @@ extends RefCounted
 
 const WEAPONS := [
 	preload("res://assets/armory/great.png"),
-	preload("res://assets/armory/long.png"),
+	preload("res://assets/armory/longsword/common.png"),
 	preload("res://assets/armory/knife.png"),
 	preload("res://assets/armory/spear.png"),
 	preload("res://assets/armory/hammer.png"),

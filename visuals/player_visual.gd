@@ -132,4 +132,7 @@ func sync_from_game(game: Node) -> void:
 	var raised: bool = game.parry > 0 or blocked or game.get("guarding") == true
 	if not raised and (shield < 2 or state not in [&"idle", &"run"]):
 		shield = -1
+	var tier: int = game.rarity if "rarity" in game else 0
+	weapon_visual.tier = tier
+	$Facing/Carry.tier = tier
 	present(feet, game.facing, state, progress, game.weapon, shield)

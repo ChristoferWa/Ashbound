@@ -8,6 +8,7 @@ const ATTACK := [Vector2(-20,-29), Vector2(-2,-26), Vector2(15,-27),
 	Vector2(15,-27), Vector2(15,-27)]
 var radius := 0.0
 var weapon := 0
+var tier := 0
 var shield := -1
 var grip := Vector2.ZERO
 var offhand := Vector2.ZERO
@@ -54,7 +55,7 @@ func present(id: int, state: StringName, frame: int, guard: int) -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	Art.draw(self, weapon, grip, angle, lag)
+	Art.draw(self, weapon, grip, angle, lag, tier)
 	if weapon == 9:
 		Art.draw(self, weapon, offhand, 1.94 if angle < 0 else angle + .48, 0)
 	elif weapon == 2 and shield < 0:
