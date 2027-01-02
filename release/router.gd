@@ -195,6 +195,8 @@ func open_training() -> void:
 	remove_child(saves)
 	current = session
 	add_child(current)
+	# Alpha preview preset, local to this practice session.
+	session.select_equipment("greatsword", "shield", 3)
 
 
 func _exit_tree() -> void:
