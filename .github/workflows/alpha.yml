@@ -60,6 +60,8 @@ jobs:
             XDG_DATA_HOME="$(mktemp -d)" godot --headless --path . --check-only -s "$script" 2>&1 | tee /tmp/check.log
             if grep -E 'SCRIPT ERROR|Parse Error' /tmp/check.log; then exit 1; fi
           done
+      - name: Verify practice session
+        run: XDG_DATA_HOME="$(mktemp -d)" timeout 60 godot --headless --path . -s training/test_chamber.gd
       - name: Test actual Gatekeeper departure
         run: |
           set -o pipefail

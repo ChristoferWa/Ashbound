@@ -10,7 +10,7 @@ const MODES := ["standard", "armored", "moving", "group", "sparring"]
 var mode := "standard"
 var meter := Meter.new()
 var impact_modifier: Callable
-var selection := {weapon="longsword", shield="shield", tier=3, heavy=true, blade="", guard=""}
+var selection := {weapon="greatsword", shield="shield", tier=0, heavy=true, blade="", guard=""}
 var _leaving := false
 var _direct := 0
 
@@ -21,7 +21,7 @@ func _ready() -> void:
 	camera.enter(self, Rect2(0, 0, 640, 360))
 	$Mobile.register_action("interact", "TALK", Vector2(.5,.91),64)
 	$Mobile.action_pressed.connect(_action)
-	select_equipment(selection.weapon, selection.shield, selection.tier)
+	select_equipment("greatsword", "shield", 0)
 	$Display.mount(self)
 
 func cleared() -> bool:
