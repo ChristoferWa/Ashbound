@@ -19,6 +19,9 @@ var values: Array[Label] = []
 var status: Label
 var draft: Dictionary
 var drill: String
+const ROOMS := ["Trial Chamber", "Sewers", "Woods", "Crypt", "Citadel"]
+var room := 0
+var draft_room := 0
 
 func label(parent: Control, text: String, rect: Rect2, pixels := 13, ink := GOLD) -> Label:
 	var l := Label.new()
@@ -117,6 +120,7 @@ func setup() -> void:
 	if modal.visible or mobile.mode != mobile.Mode.PLAY:
 		return
 	draft = game.selection.duplicate()
+	draft_room = room
 	drill = game.mode
 	mobile.clear_input()
 	game.key_guard = false
@@ -164,7 +168,7 @@ func form() -> void:
 	label(sheet,stats % [kit[0].stat("damage"),kit[0].stat("speed"),kit[0].stat("reach"),
 		kit[1].stat("block"),kit[1].stat("mobility"),game.Arsenal.recovery(kit[1])],Rect2(6,253,608,24),13,MINT)
 	button(sheet,"Cancel",Rect2(12,284,135,46),close)
-	label(sheet,"Temporary gear   ·   No rewards",Rect2(149,284,266,46),13)
+	button(sheet,"Room    " + ROOMS[draft_room] + "   ›",Rect2(154,284,255,46),cycle_room)
 	button(sheet,"Begin drill",Rect2(416,284,192,46),apply,true)
 
 func effect_name(id: String, item) -> String:
@@ -218,7 +222,24 @@ func choose(key: String, value) -> void:
 	draft[key] = value
 	form()
 
+func cycle_room() -> void:
+	draft_room = (draft_room + 1) % ROOMS.size()
+	form()
+
 func apply() -> void:
+	if room != draft_room:
+		room = draft_room
+		for child in ["Sky", "Hall", "Embers"]:
+			game.get_node(child).visible = room == 0
+		if is_instance_valid(game.art):
+			game.art.free()
+			game.art = null
+		if room != 0:
+			var backdrop = preload("res://environment/biome.gd").new()
+			backdrop.z_index = -3
+			backdrop.configure(room % 4, 640, game.GROUND, [])
+			game.art = backdrop
+			game.add_child(backdrop)
 	game.mode = drill
 	game.select_equipment(draft.weapon,draft.shield,draft.tier,draft.heavy,draft.blade,draft.guard)
 	close()
